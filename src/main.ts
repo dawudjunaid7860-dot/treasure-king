@@ -2,18 +2,23 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // ---------------------------------------------------------------------------
-// Treasure King — Phase 2: full gameplay loop.
-// Sail the black-sail pirate ship, sink the 3 enemy ships (red / blue /
-// purple flags, one guarding each island) with cannons, dig up treasure,
-// spend gold on upgrades, take over all 3 islands and become Pirate King.
-// No characters, islands dead steady, no fog, bright colours, landscape.
+// Treasure King — Phase 3: bigger world, on-foot play, day/night, home castle.
+// Sail a bigger sea (8 islands: home base + 7 treasure islands), sink the
+// 7 flag-coloured guard ships, get off the ship and walk the islands as a
+// Mini Character, find treasure chests, fight enemy pirates on foot, and
+// live the day: day -> sunset -> night, then go home, find your bedroom in
+// the giant castle and sleep to start a new day. 7/7 islands = Pirate King.
+// Phase 2 still works underneath: sailing, cannons, ship digging, gold,
+// upgrades, takeover, win/lose screens, HUD, bright look, steady islands.
 // ---------------------------------------------------------------------------
 
 const PIRATE = `${import.meta.env.BASE_URL}assets/kenney/pirate`
+const MINI = `${import.meta.env.BASE_URL}assets/kenney/mini-characters`
+const CASTLE = `${import.meta.env.BASE_URL}assets/kenney/castle`
 
 // --- Balance (fair on purpose — the player must never be sunk in seconds) ---
 const PLAYER_MAX_HULL = 100
-const PLAYER_BASE_SPEED = 10
+const PLAYER_BASE_SPEED = 12 // up from 10 — the map is much bigger now
 const PLAYER_ACCEL = 7
 const PLAYER_REVERSE_MAX = 3.5
 const PLAYER_TURN = 0.9 // rad/s at speed
@@ -29,7 +34,27 @@ const ENEMY_BALL_DAMAGE = 9
 const ENEMY_BALL_SPEED = 30
 const DIG_GOLD = 100
 const UPGRADE_PRICES = [50, 100, 200]
-const WORLD_BOUND = 110
+const WORLD_BOUND = 320
+const SHIP_SCALE = 0.85 // ships read small against the much bigger islands
+
+// --- On-foot balance ---
+const WALK_SPEED = 8 // faster than foot enemies (5.5) so you can outrun them
+const FOOT_ENEMY_CHASE_SPEED = 5.5
+const FOOT_ENEMY_NIGHT_SPEED = 6.8
+const FOOT_ENEMY_CHASE_RANGE = 14
+const FOOT_ENEMY_TOUCH_DAMAGE = 10
+const FOOT_ENEMY_TOUCH_COOLDOWN = 1
+const FOOT_ENEMY_HP = 2 // 2 sword hits to beat one
+const FOOT_ENEMY_DROP_GOLD = 25
+const ATTACK_RANGE = 3
+const ATTACK_COOLDOWN = 0.5
+const PLAYER_FOOT_MAX_HEALTH = 100
+const KNOCKOUT_GOLD_LOSS = 50
+
+// --- Day / night: one full day is 210s — day 120s, sunset 30s, night 60s ---
+const DAY_LENGTH = 210
+const DAY_DAY_END = 120
+const DAY_SUNSET_END = 150
 
 interface WindowFlags {
   __kenneyLoaded: string[]
@@ -39,19 +64,33 @@ interface WindowFlags {
   __camPos: number[]
   __state: {
     phase: string
+    mode: string
     gold: number
     hull: number
     maxHull: number
     islands: number
+    day: number
+    dayPhase: string
+    dayTime: number
+    footHealth: number
     playerPos: [number, number]
+    footPos: [number, number]
     speed: number
     enemies: { hp: number; sunk: boolean; pos: [number, number] }[]
+    footEnemiesAlive: number
+    footEnemies: { x: number; z: number; hp: number; alive: boolean }[]
+    loot: { x: number; z: number; kind: string; taken: boolean }[]
+    lootLeft: number
     digAvailable: boolean
     heading: number
     playTime: number
   }
   __setHull: (n: number) => void
+  __setFootHealth: (n: number) => void
+  __setDayTime: (t: number) => void
   __teleport: (x: number, z: number) => void
+  __teleportFoot: (x: number, z: number) => void
+  __setHeading: (h: number) => void
 }
 const W = window as unknown as WindowFlags
 W.__kenneyLoaded = []
@@ -61,13 +100,23 @@ W.__worldReady = false
 W.__camPos = [0, 0, 0]
 W.__state = {
   phase: 'menu',
+  mode: 'ship',
   gold: 0,
   hull: PLAYER_MAX_HULL,
   maxHull: PLAYER_MAX_HULL,
   islands: 0,
-  playerPos: [-12, 24],
+  day: 1,
+  dayPhase: 'day',
+  dayTime: 0,
+  footHealth: PLAYER_FOOT_MAX_HEALTH,
+  playerPos: [0, 132],
+  footPos: [0, 0],
   speed: 0,
   enemies: [],
+  footEnemiesAlive: 0,
+  footEnemies: [],
+  loot: [],
+  lootLeft: 0,
   digAvailable: false,
   heading: 0,
   playTime: 0,
@@ -81,8 +130,12 @@ const loadingPill = document.getElementById('loading-pill') as HTMLDivElement
 const holder = document.getElementById('canvas-holder') as HTMLDivElement
 const goldEl = document.getElementById('hud-gold') as HTMLSpanElement
 const islandsEl = document.getElementById('hud-islands') as HTMLSpanElement
+const dayEl = document.getElementById('hud-day') as HTMLSpanElement
 const hullFillEl = document.getElementById('hull-fill') as HTMLDivElement
 const hullTextEl = document.getElementById('hull-text') as HTMLSpanElement
+const footWrapEl = document.getElementById('foot-wrap') as HTMLDivElement
+const footFillEl = document.getElementById('foot-fill') as HTMLDivElement
+const footTextEl = document.getElementById('foot-text') as HTMLSpanElement
 const objectiveEl = document.getElementById('objective') as HTMLDivElement
 const shopBtn = document.getElementById('shop-btn') as HTMLButtonElement
 const steerLEl = document.getElementById('steer-l') as HTMLButtonElement
@@ -90,6 +143,15 @@ const steerREl = document.getElementById('steer-r') as HTMLButtonElement
 const sailBtn = document.getElementById('sail-btn') as HTMLButtonElement
 const fireBtn = document.getElementById('fire-btn') as HTMLButtonElement
 const digBtn = document.getElementById('dig-btn') as HTMLButtonElement
+const getoffBtn = document.getElementById('getoff-btn') as HTMLButtonElement
+const boardBtn = document.getElementById('board-btn') as HTMLButtonElement
+const collectBtn = document.getElementById('collect-btn') as HTMLButtonElement
+const attackBtn = document.getElementById('attack-btn') as HTMLButtonElement
+const sleepBtn = document.getElementById('sleep-btn') as HTMLButtonElement
+const joystickEl = document.getElementById('joystick') as HTMLDivElement
+const joyKnobEl = document.getElementById('joy-knob') as HTMLDivElement
+const minimapEl = document.getElementById('minimap') as HTMLCanvasElement
+const fadeEl = document.getElementById('fade') as HTMLDivElement
 const shopPanel = document.getElementById('shop-panel') as HTMLDivElement
 const shopCloseBtn = document.getElementById('shop-close') as HTMLButtonElement
 const endOverlay = document.getElementById('end-overlay') as HTMLDivElement
@@ -101,6 +163,16 @@ const endBtn = document.getElementById('end-btn') as HTMLButtonElement
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
+let sun: THREE.DirectionalLight | null = null
+let hemi: THREE.HemisphereLight | null = null
+let seaMat: THREE.MeshStandardMaterial | null = null
+let sandMat: THREE.MeshStandardMaterial | null = null
+let lantern: THREE.PointLight | null = null
+let stars: THREE.Points | null = null
+let skyDay: THREE.CanvasTexture | null = null
+let skySunset: THREE.CanvasTexture | null = null
+let skyNight: THREE.CanvasTexture | null = null
+let skyCurrent: 'day' | 'sunset' | 'night' = 'day'
 
 let waterMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null
 let waterBase: Float32Array | null = null
@@ -110,84 +182,66 @@ const bobbers: { obj: THREE.Group; phase: number; baseY: number }[] = []
 const clouds: THREE.Group[] = []
 
 // Camera: overview while the menu is up; smooth follow behind the ship
-// once playing. Drag offsets the view and eases back behind the ship.
+// once playing (closer follow on foot). Drag offsets the view and eases back.
 let dragAz = 0.25
 let dragPolar = 0
 let camRadius = 42
 
-// --- Model manifest (scenery only — ships are loaded separately below) ---
-interface ModelSpec {
-  file: string
-  pos: [number, number, number]
-  rotY: number
-  size: number // target longest dimension, world units
-  mode: 'ground' | 'float'
-  bob?: boolean
-  tilt?: number // extra rotation.z for wrecks etc.
-  color: number // placeholder colour if the GLB fails to load
+// --- Island definitions --------------------------------------------------
+// Home base (index 7 in MOUNDS) has the castle and no guard ship. The 7
+// treasure islands each have a guard ship with its own flag colour.
+// startAngle is measured from the island centre. The player spawns at the
+// home dock (0, 132) — every guard starts on the FAR side of its island
+// from the player, never within 25 units of the spawn.
+interface IslandDef {
+  name: string
+  centre: [number, number]
+  radius: number
+  topH: number
+  flagColor: number
+  flagName: string
+  guardFile: string | null
+  guardSize: number
+  patrolR: number
+  startAngle: number
+  home?: boolean
 }
 
-const MODELS: ModelSpec[] = [
-  // Row boat by the dock (decorative, bobs)
-  { file: `${PIRATE}/boat-row-small.glb`, pos: [43, 0, -3], rotY: 0.4, size: 3.2, mode: 'float', bob: true, color: 0x9a7b4f },
-
-  // --- Island A (main, centre-left) — mound centre (-26, -0.4, 4), R 17 ---
-  { file: `${PIRATE}/tower-complete-large.glb`, pos: [-32, 1.0, -2], rotY: 0.4, size: 9, mode: 'ground', color: 0x9aa0b0 },
-  { file: `${PIRATE}/tower-complete-small.glb`, pos: [-19, 0.9, 11], rotY: -0.7, size: 7, mode: 'ground', color: 0x8f9bb5 },
-  { file: `${PIRATE}/structure.glb`, pos: [-31, 1.0, 13], rotY: 0.9, size: 5, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/chest.glb`, pos: [-23, 1.0, 3], rotY: 0.5, size: 1.7, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/cannon.glb`, pos: [-28, 1.0, 7], rotY: -0.9, size: 2.4, mode: 'ground', color: 0x333333 },
-  { file: `${PIRATE}/flag-pirate-high.glb`, pos: [-26, 1.0, -7], rotY: 0, size: 4.5, mode: 'ground', color: 0x333333 },
-  { file: `${PIRATE}/palm-detailed-straight.glb`, pos: [-38, 0.9, 10], rotY: 0.3, size: 5, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/palm-bend.glb`, pos: [-16, 0.9, -3], rotY: 1.8, size: 4.5, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/palm-straight.glb`, pos: [-34, 0.9, 15], rotY: 2.5, size: 4, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/rocks-a.glb`, pos: [-40, 0.6, -2], rotY: 0.8, size: 3.5, mode: 'ground', color: 0x8a8f99 },
-  { file: `${PIRATE}/rocks-c.glb`, pos: [-14, 0.7, 8], rotY: 2.0, size: 3, mode: 'ground', color: 0x8a8f99 },
-  { file: `${PIRATE}/patch-sand.glb`, pos: [-26, 1.0, 4], rotY: 0.2, size: 11, mode: 'ground', color: 0xf2d49b },
-  { file: `${PIRATE}/patch-grass.glb`, pos: [-30, 1.05, 0], rotY: 1.1, size: 6, mode: 'ground', color: 0x7cc46a },
-  { file: `${PIRATE}/grass-patch.glb`, pos: [-20, 1.0, 5], rotY: 0, size: 3, mode: 'ground', color: 0x7cc46a },
-  { file: `${PIRATE}/barrel.glb`, pos: [-24, 1.0, 6], rotY: 0, size: 1.2, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/crate.glb`, pos: [-22, 1.0, 7], rotY: 0.6, size: 1.4, mode: 'ground', color: 0xa0824f },
-
-  // --- Island B (right) — mound centre (30, -0.4, -16), R 13 ---
-  { file: `${PIRATE}/tower-watch.glb`, pos: [30, 0.9, -21], rotY: 0.2, size: 7, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/structure-platform-dock.glb`, pos: [38, 0.4, -11], rotY: -0.9, size: 9, mode: 'ground', color: 0x9a7b4f },
-  { file: `${PIRATE}/chest.glb`, pos: [34, 0.9, -11], rotY: -0.4, size: 1.7, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/cannon-mobile.glb`, pos: [26, 0.9, -12], rotY: 1.2, size: 2.2, mode: 'ground', color: 0x333333 },
-  { file: `${PIRATE}/flag-pirate.glb`, pos: [36, 0.9, -19], rotY: 0, size: 3.5, mode: 'ground', color: 0x333333 },
-  { file: `${PIRATE}/palm-detailed-bend.glb`, pos: [24, 0.9, -20], rotY: 1.0, size: 4.5, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/palm-straight.glb`, pos: [36, 0.9, -22], rotY: 2.2, size: 4, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/rocks-b.glb`, pos: [22, 0.6, -10], rotY: 0.5, size: 3, mode: 'ground', color: 0x8a8f99 },
-  { file: `${PIRATE}/patch-sand.glb`, pos: [30, 0.9, -16], rotY: 0.7, size: 9, mode: 'ground', color: 0xf2d49b },
-  { file: `${PIRATE}/patch-grass-foliage.glb`, pos: [27, 0.95, -18], rotY: 0.3, size: 5, mode: 'ground', color: 0x7cc46a },
-  { file: `${PIRATE}/barrel.glb`, pos: [39, 0.5, -9], rotY: 0, size: 1.2, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/crate-bottles.glb`, pos: [33, 0.9, -13], rotY: 0.9, size: 1.4, mode: 'ground', color: 0xa0824f },
-
-  // --- Island C (back) — mound centre (-4, -0.4, -36), R 11 ---
-  { file: `${PIRATE}/ship-wreck.glb`, pos: [-7, 0.9, -36], rotY: 0.8, size: 9, mode: 'ground', tilt: 0.18, color: 0x6b4a2f },
-  { file: `${PIRATE}/chest.glb`, pos: [-3, 0.9, -32], rotY: -0.3, size: 1.7, mode: 'ground', color: 0x8a6b45 },
-  { file: `${PIRATE}/rocks-sand-a.glb`, pos: [3, 0.7, -32], rotY: 0.4, size: 3.5, mode: 'ground', color: 0x9a8f7a },
-  { file: `${PIRATE}/rocks-sand-c.glb`, pos: [-12, 0.7, -41], rotY: 1.6, size: 3, mode: 'ground', color: 0x9a8f7a },
-  { file: `${PIRATE}/palm-bend.glb`, pos: [2, 0.9, -40], rotY: 2.0, size: 4.5, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/palm-detailed-straight.glb`, pos: [1, 0.9, -31], rotY: 0.6, size: 4, mode: 'ground', color: 0x4da64d },
-  { file: `${PIRATE}/crate.glb`, pos: [-1, 0.9, -34], rotY: 0.4, size: 1.4, mode: 'ground', color: 0xa0824f },
-  { file: `${PIRATE}/patch-sand-foliage.glb`, pos: [-4, 0.9, -36], rotY: 0.9, size: 8, mode: 'ground', color: 0xf2d49b },
-  { file: `${PIRATE}/patch-grass.glb`, pos: [-8, 0.95, -33], rotY: 0.1, size: 5, mode: 'ground', color: 0x7cc46a },
-  { file: `${PIRATE}/flag-pirate.glb`, pos: [0, 0.9, -38], rotY: 0, size: 3.5, mode: 'ground', color: 0x333333 },
+const ISLAND_DEFS: IslandDef[] = [
+  { name: 'Island 1', centre: [-90, -40], radius: 42, topH: 3.5, flagColor: 0xe23b3b, flagName: 'red', guardFile: `${PIRATE}/ship-medium.glb`, guardSize: 13, patrolR: 52, startAngle: 4.2 },
+  { name: 'Island 2', centre: [110, -60], radius: 38, topH: 3.2, flagColor: 0x2f6df6, flagName: 'blue', guardFile: `${PIRATE}/ship-pirate-small.glb`, guardSize: 8, patrolR: 48, startAngle: 5.2 },
+  { name: 'Island 3', centre: [-20, -150], radius: 36, topH: 3.0, flagColor: 0x9b30d9, flagName: 'purple', guardFile: `${PIRATE}/ship-large.glb`, guardSize: 13, patrolR: 46, startAngle: 4.6 },
+  { name: 'Island 4', centre: [140, 90], radius: 40, topH: 3.4, flagColor: 0x2fae4e, flagName: 'green', guardFile: `${PIRATE}/ship-medium.glb`, guardSize: 13, patrolR: 50, startAngle: 6.0 },
+  { name: 'Island 5', centre: [-160, 90], radius: 38, topH: 3.2, flagColor: 0xff8c1a, flagName: 'orange', guardFile: `${PIRATE}/ship-pirate-small.glb`, guardSize: 8, patrolR: 48, startAngle: 3.4 },
+  { name: 'Island 6', centre: [60, -220], radius: 36, topH: 3.0, flagColor: 0xff6fb5, flagName: 'pink', guardFile: `${PIRATE}/ship-large.glb`, guardSize: 13, patrolR: 46, startAngle: 4.9 },
+  { name: 'Island 7', centre: [-190, -130], radius: 40, topH: 3.4, flagColor: 0xf5f5f5, flagName: 'white', guardFile: `${PIRATE}/ship-medium.glb`, guardSize: 13, patrolR: 50, startAngle: 4.1 },
+  { name: 'Home', centre: [0, 70], radius: 55, topH: 4.5, flagColor: 0xffc233, flagName: 'gold', guardFile: null, guardSize: 0, patrolR: 0, startAngle: 0, home: true },
 ]
 
-// Island mounds: [centreX, centreZ, radius, topHeight]
-const MOUNDS: [number, number, number, number][] = [
-  [-26, 4, 17, 1.45],
-  [30, -16, 13, 1.1],
-  [-4, -36, 11, 0.95],
-]
+// Island mounds: [centreX, centreZ, radius, topHeight] — treasure islands
+// first (indices 0-6), home base last (index 7).
+const MOUNDS: [number, number, number, number][] = ISLAND_DEFS.map(
+  (d) => [d.centre[0], d.centre[1], d.radius, d.topH] as [number, number, number, number],
+)
+
+const HOME = ISLAND_DEFS[7]
+const PLAYER_SPAWN: [number, number] = [0, 140] // home dock, south shore —
+// 15 units clear of the home island's collider ring, facing OPEN SEA (+z)
+// so holding SAIL at spawn actually moves the ship instead of pushing it
+// straight into the island (spawn at z=132 faced the island and the ship
+// could only move 2 units forward before the collider stopped it).
+const PLAYER_SPAWN_HEADING = 0 // face open sea (+z), away from home island
 
 // --- Game state ----------------------------------------------------------
 type Phase = 'menu' | 'playing' | 'won' | 'lost'
+type Mode = 'ship' | 'foot'
+type DayPhase = 'day' | 'sunset' | 'night'
 let phase: Phase = 'menu'
+let mode: Mode = 'ship'
 let paused = false
 let playTime = 0 // seconds since the current run started (PLAY / retry)
+let day = 1
+let dayTime = 0 // seconds into the current day (0..DAY_LENGTH)
 let gold = 0
 let hull = PLAYER_MAX_HULL
 let maxHull = PLAYER_MAX_HULL
@@ -203,17 +257,15 @@ interface EnemySpec {
   startAngle: number
 }
 
-// startAngle is measured from the island centre. The player spawns at
-// (-12, 24), which from Island A's centre (-26, 4) is angle ~0.96 rad —
-// so Island 1's guard starts on the FAR side (0.96 + PI ≈ 4.1 rad),
-// ~50 units from the player, never overlapping it at spawn. The other two
-// guards already spawn 36+ units from the player; no enemy may start
-// within 25 units of the player spawn.
-const ENEMY_SPECS: EnemySpec[] = [
-  { island: 0, file: `${PIRATE}/ship-medium.glb`, size: 15, flagColor: 0xe23b3b, flagName: 'red', patrolR: 26, startAngle: 4.1 },
-  { island: 1, file: `${PIRATE}/ship-pirate-small.glb`, size: 9, flagColor: 0x2f6df6, flagName: 'blue', patrolR: 22, startAngle: 2.4 },
-  { island: 2, file: `${PIRATE}/ship-large.glb`, size: 15, flagColor: 0x9b30d9, flagName: 'purple', patrolR: 20, startAngle: 4.2 },
-]
+const ENEMY_SPECS: EnemySpec[] = ISLAND_DEFS.filter((d) => d.guardFile !== null).map((d, i) => ({
+  island: i,
+  file: d.guardFile as string,
+  size: d.guardSize,
+  flagColor: d.flagColor,
+  flagName: d.flagName,
+  patrolR: d.patrolR,
+  startAngle: d.startAngle,
+}))
 
 interface Enemy {
   spec: EnemySpec
@@ -233,7 +285,38 @@ interface Enemy {
 }
 const enemies: Enemy[] = []
 
+interface LootSpot {
+  kind: 'buried' | 'chest'
+  pos: [number, number]
+  amount: number
+  taken: boolean
+  marker: THREE.Group | null
+  ring: THREE.Mesh | null
+}
+
+interface FootEnemy {
+  group: THREE.Group
+  mixer: THREE.AnimationMixer | null
+  actions: Record<string, THREE.AnimationAction>
+  hp: number
+  alive: boolean
+  defeatT: number
+  home: [number, number]
+  waypoints: [number, number][]
+  wpIndex: number
+  x: number
+  z: number
+  hitTimer: number
+  barSprite: THREE.Sprite
+  barCanvas: HTMLCanvasElement
+  barCtx: CanvasRenderingContext2D
+  barTex: THREE.CanvasTexture
+  phase: number
+  moving: boolean
+}
+
 interface Island {
+  def: IslandDef
   index: number
   centre: [number, number]
   radius: number
@@ -243,22 +326,68 @@ interface Island {
   taken: boolean
   xMark: THREE.Group | null
   takeFlag: THREE.Group | null
+  loot: LootSpot[]
+  footEnemies: FootEnemy[]
 }
-const islands: Island[] = [
-  { index: 0, centre: [-26, 4], radius: 17, digPos: [-23, 3], flagPos: [-26, -7], dug: false, taken: false, xMark: null, takeFlag: null },
-  { index: 1, centre: [30, -16], radius: 13, digPos: [34, -11], flagPos: [36, -19], dug: false, taken: false, xMark: null, takeFlag: null },
-  { index: 2, centre: [-4, -36], radius: 11, digPos: [-3, -32], flagPos: [0, -38], dug: false, taken: false, xMark: null, takeFlag: null },
-]
+
+function islandDirOut(def: IslandDef): [number, number] {
+  // Direction from the island centre toward the middle of the map — the
+  // side ships approach from, where the main dig chest sits.
+  const dx = 0 - def.centre[0]
+  const dz = 0 - def.centre[1]
+  const len = Math.hypot(dx, dz) || 1
+  return [dx / len, dz / len]
+}
+
+const islands: Island[] = ISLAND_DEFS.filter((d) => !d.home).map((def, index) => {
+  const dir = islandDirOut(def)
+  return {
+    def,
+    index,
+    centre: def.centre,
+    radius: def.radius,
+    digPos: [def.centre[0] + dir[0] * def.radius * 0.5, def.centre[1] + dir[1] * def.radius * 0.5],
+    flagPos: [def.centre[0] - dir[0] * def.radius * 0.6, def.centre[1] - dir[1] * def.radius * 0.6],
+    dug: false,
+    taken: false,
+    xMark: null,
+    takeFlag: null,
+    loot: [],
+    footEnemies: [],
+  }
+})
+
+const homeIsland = {
+  centre: HOME.centre,
+  radius: HOME.radius,
+  loot: [] as LootSpot[],
+}
 
 const player = {
   group: null as THREE.Group | null,
-  x: -12,
-  z: 24,
-  heading: Math.atan2(-14, -20), // face island A
+  x: PLAYER_SPAWN[0],
+  z: PLAYER_SPAWN[1],
+  heading: PLAYER_SPAWN_HEADING,
   speed: 0,
   fireTimer: 0,
   sinkT: 0,
   phase: 0,
+}
+
+// The on-foot player: a Mini Character who walks the islands.
+const walker = {
+  group: null as THREE.Group | null,
+  mixer: null as THREE.AnimationMixer | null,
+  actions: {} as Record<string, THREE.AnimationAction>,
+  sword: null as THREE.Group | null,
+  x: 0,
+  z: 0,
+  heading: 0,
+  health: PLAYER_FOOT_MAX_HEALTH,
+  islandIndex: 7, // index into ISLAND_DEFS (7 = home)
+  attackTimer: 0,
+  swingT: 0,
+  moving: false,
 }
 
 interface Ball {
@@ -281,9 +410,21 @@ interface Particle {
 const particles: Particle[] = []
 
 // Input state (touch buttons + keyboard share these)
-const input = { sail: false, reverse: false, left: false, right: false }
+const input = { sail: false, reverse: false, left: false, right: false, fwd: false, back: false }
+const joyVec = { x: 0, y: 0 } // virtual joystick: x = right, y = forward
 
 // --- Helpers ---------------------------------------------------------------
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
 function fitToSize(obj: THREE.Object3D, size: number): void {
   const box = new THREE.Box3().setFromObject(obj)
   const dims = new THREE.Vector3()
@@ -315,17 +456,15 @@ function makePlaceholder(size: number, color: number): THREE.Mesh {
   return mesh
 }
 
-// Vivid bright-blue sky gradient used as the scene background (no fog —
-// fog washed the whole scene out and made everything look dull/blurry).
-function makeSkyTexture(): THREE.CanvasTexture {
+function makeSkyTexture(top: string, mid: string, horizon: string): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 4
   c.height = 512
   const ctx = c.getContext('2d')!
   const g = ctx.createLinearGradient(0, 0, 0, 512)
-  g.addColorStop(0, '#0e8ef5') // vivid blue, top
-  g.addColorStop(0.55, '#37b6f5') // bright sky blue
-  g.addColorStop(1, '#c4f0ff') // pale bright horizon
+  g.addColorStop(0, top)
+  g.addColorStop(0.55, mid)
+  g.addColorStop(1, horizon)
   ctx.fillStyle = g
   ctx.fillRect(0, 0, 4, 512)
   const tex = new THREE.CanvasTexture(c)
@@ -369,10 +508,17 @@ function cannonDamage(): number {
   return upgrades.cannon >= 3 ? 2 : 1
 }
 
+function currentDayPhase(): DayPhase {
+  if (dayTime < DAY_DAY_END) return 'day'
+  if (dayTime < DAY_SUNSET_END) return 'sunset'
+  return 'night'
+}
+
 // --- Flag + marker builders ------------------------------------------------
 // A small low-poly flag: pole + coloured cloth. Enemy flags are tinted
-// red / blue / purple so each enemy is easy to tell apart; the player's
-// ship flag is gold and the takeover flag on a taken island is gold too.
+// red / blue / purple / green / orange / pink / white so each enemy is easy
+// to tell apart; the player's ship flag is gold and the takeover flag on a
+// taken island is gold too.
 function makeFlag(color: number, poleH: number, flagW: number, flagH: number): THREE.Group {
   const g = new THREE.Group()
   const pole = new THREE.Mesh(
@@ -409,6 +555,202 @@ function makeXMark(): THREE.Group {
   return g
 }
 
+// A simple low-poly bed for the castle bedroom: wooden frame, white
+// mattress + pillow, red blanket. Clearly a bed at a glance.
+function makeBed(): THREE.Group {
+  const g = new THREE.Group()
+  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6b45, flatShading: true, roughness: 1 })
+  const white = new THREE.MeshStandardMaterial({ color: 0xf5f0e0, flatShading: true, roughness: 1 })
+  const red = new THREE.MeshStandardMaterial({ color: 0xe23b3b, flatShading: true, roughness: 1 })
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 3.6), wood)
+  frame.position.y = 0.35
+  frame.castShadow = true
+  g.add(frame)
+  const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 3.4), white)
+  mattress.position.y = 0.75
+  mattress.castShadow = true
+  g.add(mattress)
+  const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 0.8), white)
+  pillow.position.set(0, 0.95, -1.2)
+  g.add(pillow)
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.18, 1.9), red)
+  blanket.position.set(0, 0.95, 0.6)
+  g.add(blanket)
+  // Headboard + footboard so it reads as a bed, not a box.
+  const head = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 0.15), wood)
+  head.position.set(0, 0.7, -1.8)
+  g.add(head)
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, 0.15), wood)
+  foot.position.set(0, 0.5, 1.8)
+  g.add(foot)
+  return g
+}
+
+// --- Model manifest --------------------------------------------------------
+interface ModelSpec {
+  file: string
+  pos: [number, number, number]
+  rotY: number
+  size: number // target longest dimension, world units
+  mode: 'ground' | 'float'
+  bob?: boolean
+  tilt?: number // extra rotation.z for wrecks etc.
+  color: number // placeholder colour if the GLB fails to load
+}
+
+// Scenery is scattered per island with a seeded RNG so the layout is
+// stable between loads. Props sit on the sand (y = groundY at that spot).
+function buildScenerySpecs(): ModelSpec[] {
+  const specs: ModelSpec[] = []
+  const palmFiles = [
+    `${PIRATE}/palm-detailed-straight.glb`,
+    `${PIRATE}/palm-bend.glb`,
+    `${PIRATE}/palm-straight.glb`,
+    `${PIRATE}/palm-detailed-bend.glb`,
+  ]
+  const rockFiles = [
+    `${PIRATE}/rocks-a.glb`,
+    `${PIRATE}/rocks-b.glb`,
+    `${PIRATE}/rocks-c.glb`,
+    `${PIRATE}/rocks-sand-a.glb`,
+    `${PIRATE}/rocks-sand-c.glb`,
+  ]
+  const grassFiles = [
+    `${PIRATE}/patch-grass.glb`,
+    `${PIRATE}/patch-grass-foliage.glb`,
+    `${PIRATE}/grass-patch.glb`,
+  ]
+  for (const def of ISLAND_DEFS) {
+    const rng = mulberry32(def.centre[0] * 31 + def.centre[1] * 17 + 7)
+    const [cx, cz] = def.centre
+    const R = def.radius
+    const spot = (rMin: number, rMax: number): [number, number] => {
+      const a = rng() * Math.PI * 2
+      const r = R * (rMin + rng() * (rMax - rMin))
+      return [cx + Math.cos(a) * r, cz + Math.sin(a) * r]
+    }
+    // Sand patch in the middle
+    specs.push({ file: `${PIRATE}/patch-sand.glb`, pos: [cx, groundY(cx, cz), cz], rotY: rng() * 6, size: R * 1.15, mode: 'ground', color: 0xf2d49b })
+    // Palms
+    const palmCount = def.home ? 3 : 4
+    for (let i = 0; i < palmCount; i++) {
+      const [x, z] = spot(0.45, 0.8)
+      specs.push({ file: palmFiles[i % palmFiles.length], pos: [x, groundY(x, z), z], rotY: rng() * 6, size: 5 + rng() * 2, mode: 'ground', color: 0x4da64d })
+    }
+    // Rocks
+    for (let i = 0; i < 3; i++) {
+      const [x, z] = spot(0.5, 0.9)
+      specs.push({ file: rockFiles[i % rockFiles.length], pos: [x, groundY(x, z), z], rotY: rng() * 6, size: 3 + rng() * 1.5, mode: 'ground', color: 0x8a8f99 })
+    }
+    // Grass patches
+    for (let i = 0; i < 3; i++) {
+      const [x, z] = spot(0.3, 0.7)
+      specs.push({ file: grassFiles[i % grassFiles.length], pos: [x, groundY(x, z), z], rotY: rng() * 6, size: 4 + rng() * 2, mode: 'ground', color: 0x7cc46a })
+    }
+    // Barrels + crates
+    for (let i = 0; i < 2; i++) {
+      const [x, z] = spot(0.35, 0.6)
+      specs.push({ file: i === 0 ? `${PIRATE}/barrel.glb` : `${PIRATE}/crate.glb`, pos: [x, groundY(x, z), z], rotY: rng() * 6, size: 1.2 + rng() * 0.3, mode: 'ground', color: 0x8a6b45 })
+    }
+    if (def.home) {
+      // Dock at the south shore + row boat by it
+      specs.push({ file: `${PIRATE}/structure-platform-dock.glb`, pos: [0, 0.2, 116], rotY: Math.PI, size: 14, mode: 'ground', color: 0x9a7b4f })
+      specs.push({ file: `${PIRATE}/boat-row-small.glb`, pos: [12, 0, 124], rotY: 0.4, size: 3.2, mode: 'float', bob: true, color: 0x9a7b4f })
+      continue
+    }
+    // One landmark per treasure island (tower / wreck / structure)
+    const landmark = [
+      `${PIRATE}/tower-complete-large.glb`,
+      `${PIRATE}/tower-watch.glb`,
+      `${PIRATE}/ship-wreck.glb`,
+      `${PIRATE}/tower-complete-small.glb`,
+      `${PIRATE}/structure.glb`,
+      `${PIRATE}/tower-watch.glb`,
+      `${PIRATE}/ship-wreck.glb`,
+    ][islands.findIndex((i) => i.def === def)]
+    const [lx, lz] = spot(0.15, 0.3)
+    specs.push({ file: landmark, pos: [lx, groundY(lx, lz), lz], rotY: rng() * 6, size: landmark.includes('wreck') ? 10 : 9, mode: 'ground', tilt: landmark.includes('wreck') ? 0.18 : undefined, color: 0x8f9bb5 })
+    // A decorative cannon
+    const [kx, kz] = spot(0.35, 0.5)
+    specs.push({ file: `${PIRATE}/cannon.glb`, pos: [kx, groundY(kx, kz), kz], rotY: rng() * 6, size: 2.4, mode: 'ground', color: 0x333333 })
+    // The ship-dig chest at the dig spot
+    const isl = islands.find((i) => i.def === def)!
+    specs.push({ file: `${PIRATE}/chest.glb`, pos: [isl.digPos[0], groundY(isl.digPos[0], isl.digPos[1]), isl.digPos[1]], rotY: 0.5, size: 1.8, mode: 'ground', color: 0x8a6b45 })
+  }
+  return specs
+}
+
+// Castle specs — the GIANT castle on the home base island. Square walls
+// centred (0, 48), half-size 20 (x -20..20, z 28..68), gate on the south
+// wall (gap x -2..2), keep tower at the north (0, 32), bedroom room in the
+// north-west corner (x -18..-6, z 30..44, door gap on its south wall).
+function buildCastleSpecs(): ModelSpec[] {
+  const specs: ModelSpec[] = []
+  const wall = (x: number, z: number, rotY: number, size = 10): void => {
+    specs.push({ file: `${CASTLE}/wall.glb`, pos: [x, groundY(x, z), z], rotY, size, mode: 'ground', color: 0x9aa0b0 })
+  }
+  // North + west + east walls (full), south wall with a gate gap
+  for (const x of [-15, -5, 5, 15]) wall(x, 28, 0)
+  for (const x of [-15, -7, 7, 15]) wall(x, 68, 0)
+  for (const z of [33, 43, 53, 63]) wall(-20, z, Math.PI / 2)
+  for (const z of [33, 43, 53, 63]) wall(20, z, Math.PI / 2)
+  // Gate at the south gap
+  specs.push({ file: `${CASTLE}/gate.glb`, pos: [0, groundY(0, 68), 68], rotY: 0, size: 10, mode: 'ground', color: 0x8a6b45 })
+  // Corner towers: base + roof stacks
+  for (const [tx, tz] of [[-20, 28], [20, 28], [-20, 68], [20, 68]] as [number, number][]) {
+    specs.push({ file: `${CASTLE}/tower-square-base.glb`, pos: [tx, groundY(tx, tz), tz], rotY: 0, size: 7, mode: 'ground', color: 0x9aa0b0 })
+    specs.push({ file: `${CASTLE}/tower-square-roof.glb`, pos: [tx, groundY(tx, tz) + 7, tz], rotY: 0, size: 7, mode: 'ground', color: 0x8f6b4a })
+  }
+  // Keep: tall tower stack at the north (0, 32)
+  specs.push({ file: `${CASTLE}/tower-square-base.glb`, pos: [0, groundY(0, 32), 32], rotY: 0, size: 8, mode: 'ground', color: 0x9aa0b0 })
+  specs.push({ file: `${CASTLE}/tower-square-mid.glb`, pos: [0, groundY(0, 32) + 8, 32], rotY: 0, size: 8, mode: 'ground', color: 0x9aa0b0 })
+  specs.push({ file: `${CASTLE}/tower-square-top.glb`, pos: [0, groundY(0, 32) + 16, 32], rotY: 0, size: 8, mode: 'ground', color: 0x9aa0b0 })
+  specs.push({ file: `${CASTLE}/tower-square-roof.glb`, pos: [0, groundY(0, 32) + 24, 32], rotY: 0, size: 8, mode: 'ground', color: 0x8f6b4a })
+  // Bedroom walls (room x -18..-6, z 30..44, door gap on south wall x -13..-11)
+  for (const x of [-15, -9]) wall(x, 30, 0, 6)
+  for (const x of [-16.5, -7.5]) wall(x, 44, 0, 6)
+  for (const z of [33, 39]) wall(-18, z, Math.PI / 2, 6)
+  for (const z of [33, 39]) wall(-6, z, Math.PI / 2, 6)
+  return specs
+}
+
+// Castle collision: wall segments (axis-aligned) + tower circles. The
+// walker slides along them; the gate gap (south wall, x -2..2) and the
+// bedroom door gap (x -13..-11 on z=44) are the only ways through.
+const CASTLE_WALLS: [number, number, number, number][] = [
+  [-20, 28, 20, 28], // north
+  [-20, 68, -2, 68], // south, west of gate
+  [2, 68, 20, 68], // south, east of gate
+  [-20, 28, -20, 68], // west
+  [20, 28, 20, 68], // east
+  [-18, 30, -6, 30], // bedroom north
+  [-18, 44, -13, 44], // bedroom south, west of door
+  [-11, 44, -6, 44], // bedroom south, east of door
+  [-18, 30, -18, 44], // bedroom west
+  [-6, 30, -6, 44], // bedroom east
+]
+const CASTLE_CIRCLES: [number, number, number][] = [
+  [0, 32, 5], // keep tower
+  [-20, 28, 4], [20, 28, 4], [-20, 68, 4], [20, 68, 4], // corner towers
+]
+const BED_POS: [number, number] = [-12, 36]
+
+function blockedByCastle(x: number, z: number): boolean {
+  for (const [x1, z1, x2, z2] of CASTLE_WALLS) {
+    if (z1 === z2) {
+      // horizontal wall
+      if (Math.abs(z - z1) < 1.2 && x > Math.min(x1, x2) - 1.2 && x < Math.max(x1, x2) + 1.2) return true
+    } else {
+      // vertical wall
+      if (Math.abs(x - x1) < 1.2 && z > Math.min(z1, z2) - 1.2 && z < Math.max(z1, z2) + 1.2) return true
+    }
+  }
+  for (const [cx, cz, r] of CASTLE_CIRCLES) {
+    if (Math.hypot(x - cx, z - cz) < r + 0.8) return true
+  }
+  return false
+}
+
 // --- World build -----------------------------------------------------------
 function buildWorld(): void {
   const r = new THREE.WebGLRenderer({ antialias: true })
@@ -426,7 +768,11 @@ function buildWorld(): void {
 
   const s = new THREE.Scene()
   // NO fog — it washed everything out. Bright vivid sky gradient instead.
-  s.background = makeSkyTexture()
+  // Three sky textures (day / sunset / night) — swapped by the day cycle.
+  skyDay = makeSkyTexture('#0e8ef5', '#37b6f5', '#c4f0ff')
+  skySunset = makeSkyTexture('#3a2a6e', '#ff7a3c', '#ffd94d')
+  skyNight = makeSkyTexture('#020a1e', '#0a1a3a', '#25365e')
+  s.background = skyDay
   scene = s
 
   camera = new THREE.PerspectiveCamera(
@@ -436,25 +782,47 @@ function buildWorld(): void {
     3000,
   )
 
-  // Light — strong warm sun + bright sky fill so nothing looks dull
-  const hemi = new THREE.HemisphereLight(0xe2f6ff, 0xffe9a8, 1.4)
+  // Light — strong warm sun + bright sky fill so nothing looks dull.
+  // The sun follows the player so its shadows stay crisp on a 320-radius map.
+  hemi = new THREE.HemisphereLight(0xe2f6ff, 0xffe9a8, 1.4)
   s.add(hemi)
-  const sun = new THREE.DirectionalLight(0xfff3cf, 2.7)
+  sun = new THREE.DirectionalLight(0xfff3cf, 2.7)
   sun.position.set(70, 100, 40)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.camera.left = -90
-  sun.shadow.camera.right = 90
-  sun.shadow.camera.top = 90
-  sun.shadow.camera.bottom = -90
-  sun.shadow.camera.far = 300
+  sun.shadow.camera.left = -160
+  sun.shadow.camera.right = 160
+  sun.shadow.camera.top = 160
+  sun.shadow.camera.bottom = -160
+  sun.shadow.camera.far = 500
   sun.shadow.bias = -0.0005
   s.add(sun)
+  s.add(sun.target)
+
+  // Lantern: warm light around the player at night (on foot and on ship).
+  lantern = new THREE.PointLight(0xffb347, 0, 22, 1.5)
+  s.add(lantern)
+
+  // Stars: only visible at night.
+  const starGeo = new THREE.BufferGeometry()
+  const starPos = new Float32Array(250 * 3)
+  for (let i = 0; i < 250; i++) {
+    const a = Math.random() * Math.PI * 2
+    const e = 0.15 + Math.random() * 1.2
+    const rad = 900
+    starPos[i * 3] = Math.cos(a) * Math.cos(e) * rad
+    starPos[i * 3 + 1] = Math.sin(e) * rad
+    starPos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * rad
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3))
+  const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.5, sizeAttenuation: false, transparent: true, opacity: 0 })
+  stars = new THREE.Points(starGeo, starMat)
+  s.add(stars)
 
   // Sea — big low-poly plane, animated in the loop. Saturated turquoise.
-  const seaGeo = new THREE.PlaneGeometry(600, 600, 56, 56)
+  const seaGeo = new THREE.PlaneGeometry(800, 800, 64, 64)
   seaGeo.rotateX(-Math.PI / 2)
-  const seaMat = new THREE.MeshStandardMaterial({
+  seaMat = new THREE.MeshStandardMaterial({
     color: 0x0fb8e8,
     flatShading: true,
     roughness: 0.55,
@@ -478,10 +846,10 @@ function buildWorld(): void {
   s.add(outerSea)
 
   // Sand mounds (low-poly terrain under the Kenney props)
-  const sandMat = new THREE.MeshStandardMaterial({ color: 0xffd98c, flatShading: true, roughness: 1 })
+  sandMat = new THREE.MeshStandardMaterial({ color: 0xffd98c, flatShading: true, roughness: 1 })
   const sandDarkMat = new THREE.MeshStandardMaterial({ color: 0xf5c475, flatShading: true, roughness: 1 })
   for (const [cx, cz, rad, topH] of MOUNDS) {
-    const geo = new THREE.SphereGeometry(rad, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)
+    const geo = new THREE.SphereGeometry(rad, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)
     const mound = new THREE.Mesh(geo, sandMat)
     mound.scale.y = topH / rad
     mound.position.set(cx, -0.4, cz)
@@ -489,7 +857,7 @@ function buildWorld(): void {
     mound.castShadow = false
     s.add(mound)
     // A slightly darker wet-sand ring at the waterline
-    const ringGeo = new THREE.SphereGeometry(rad * 1.02, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+    const ringGeo = new THREE.SphereGeometry(rad * 1.02, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2)
     const ring = new THREE.Mesh(ringGeo, sandDarkMat)
     ring.scale.y = 0.35 / rad
     ring.position.set(cx, -0.55, cz)
@@ -497,7 +865,8 @@ function buildWorld(): void {
     s.add(ring)
   }
 
-  // Clouds — simple white low-poly puffs drifting overhead
+  // Clouds — simple white low-poly puffs drifting overhead, spread wide
+  // over the bigger map.
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 1 })
   const cloudSpots: [number, number, number][] = [
     [-60, 34, -50],
@@ -506,6 +875,12 @@ function buildWorld(): void {
     [-10, 44, 40],
     [55, 38, 60],
     [-80, 36, 20],
+    [-200, 40, -120],
+    [180, 36, -180],
+    [220, 42, 120],
+    [-150, 38, 200],
+    [60, 44, -240],
+    [-240, 34, -40],
   ]
   for (const [x, y, z] of cloudSpots) {
     const g = new THREE.Group()
@@ -539,6 +914,16 @@ function buildWorld(): void {
     isl.takeFlag = tf
   }
 
+  // Big gold flag by the home castle gate — home base is yours from the start.
+  const homeFlag = makeFlag(0xffc233, 6, 3, 2)
+  homeFlag.position.set(14, groundY(14, 78), 78)
+  s.add(homeFlag)
+
+  // The bed in the castle bedroom.
+  const bed = makeBed()
+  bed.position.set(BED_POS[0], groundY(BED_POS[0], BED_POS[1]), BED_POS[1])
+  s.add(bed)
+
   // Kenney models (async, with primitive placeholders as fallback)
   const manager = new THREE.LoadingManager()
   manager.onLoad = () => {
@@ -549,7 +934,7 @@ function buildWorld(): void {
 
   const loadModel = (
     spec: ModelSpec,
-    onLoaded: (group: THREE.Group, inner: THREE.Group) => void,
+    onLoaded: (group: THREE.Group, inner: THREE.Group, animations: THREE.AnimationClip[]) => void,
   ): THREE.Group => {
     const group = new THREE.Group()
     group.position.set(spec.pos[0], spec.pos[1], spec.pos[2])
@@ -586,7 +971,7 @@ function buildWorld(): void {
         ;(placeholder.material as THREE.Material).dispose()
         group.add(inner)
         W.__kenneyLoaded.push(spec.file)
-        onLoaded(group, inner)
+        onLoaded(group, inner, gltf.animations)
       },
       undefined,
       () => {
@@ -594,27 +979,73 @@ function buildWorld(): void {
         W.__kenneyFailed.push(spec.file)
         // eslint-disable-next-line no-console
         console.warn('[Treasure King] Kenney model failed to load:', spec.file)
-        onLoaded(group, group)
+        onLoaded(group, group, [])
       },
     )
     return group
   }
 
-  // Scenery
-  for (const spec of MODELS) {
+  // Scenery (generated per island) + castle
+  for (const spec of buildScenerySpecs()) {
     const group = loadModel(spec, () => {})
     if (spec.bob) {
       // Only the decorative row boat bobs on its own.
       bobbers.push({ obj: group, phase: Math.random() * Math.PI * 2, baseY: spec.pos[1] })
     }
   }
+  for (const spec of buildCastleSpecs()) {
+    loadModel(spec, () => {})
+  }
 
-  // Player ship — black-sail skull pirate ship, controllable.
+  // Loot spots: 4 per treasure island (2 buried X marks to dig on foot,
+  // 2 open chests to collect), 1 chest on the home island.
+  const lootAmounts = [50, 75, 100, 25]
+  const lootAngles = [0.6, 2.1, 3.6, 5.1]
+  for (const isl of islands) {
+    for (let i = 0; i < 4; i++) {
+      const a = lootAngles[i]
+      const rr = isl.radius * 0.55
+      const x = isl.centre[0] + Math.cos(a) * rr
+      const z = isl.centre[1] + Math.sin(a) * rr
+      const kind: 'buried' | 'chest' = i % 2 === 0 ? 'buried' : 'chest'
+      const spot: LootSpot = { kind, pos: [x, z], amount: lootAmounts[i], taken: false, marker: null, ring: null }
+      if (kind === 'buried') {
+        const mark = makeXMark()
+        mark.scale.setScalar(0.8)
+        mark.position.set(x, groundY(x, z) + 0.1, z)
+        s.add(mark)
+        spot.marker = mark
+      } else {
+        const spec: ModelSpec = { file: `${PIRATE}/chest.glb`, pos: [x, groundY(x, z), z], rotY: a, size: 1.8, mode: 'ground', color: 0x8a6b45 }
+        const g = loadModel(spec, () => {})
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(1.6, 0.12, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0xffc233, flatShading: true, roughness: 0.35, metalness: 0.35, emissive: 0xc06140 }),
+        )
+        ring.rotation.x = -Math.PI / 2
+        ring.position.set(x, groundY(x, z) + 0.15, z)
+        s.add(ring)
+        spot.marker = g
+        spot.ring = ring
+      }
+      isl.loot.push(spot)
+    }
+  }
+  {
+    const hx = 24
+    const hz = 100
+    const spec: ModelSpec = { file: `${PIRATE}/chest.glb`, pos: [hx, groundY(hx, hz), hz], rotY: 0.8, size: 1.8, mode: 'ground', color: 0x8a6b45 }
+    const g = loadModel(spec, () => {})
+    homeIsland.loot.push({ kind: 'chest', pos: [hx, hz], amount: 50, taken: false, marker: g, ring: null })
+  }
+
+  // Player ship — black-sail skull pirate ship, controllable. Scaled 0.85x
+  // so it reads small against the much bigger islands.
   const playerSpec: ModelSpec = {
     file: `${PIRATE}/ship-pirate-large.glb`,
     pos: [player.x, 0, player.z],
     rotY: player.heading,
-    size: 17,
+    size: 17 * SHIP_SCALE,
     mode: 'float',
     color: 0x6b4a2f,
   }
@@ -642,11 +1073,12 @@ function buildWorld(): void {
   // own black sails; gold pops against the sails, the sky and the sea, and
   // gold is already the player's colour (X marks, takeover flags, coins).
   // Enemy flags are untouched.
-  const playerFlag = makeFlag(0xffc233, 17 * 0.55, 17 * 0.3, 17 * 0.2)
-  playerFlag.position.set(0, 17 * 0.28, -17 * 0.05)
+  const playerFlag = makeFlag(0xffc233, 14.5 * 0.55, 14.5 * 0.3, 14.5 * 0.2)
+  playerFlag.position.set(0, 14.5 * 0.28, -14.5 * 0.05)
   player.group.add(playerFlag)
 
-  // Enemy ships — one guarding each island, each with its own flag colour.
+  // Enemy ships — one guarding each treasure island, each with its own
+  // flag colour.
   for (const spec of ENEMY_SPECS) {
     const isl = islands[spec.island]
     const startX = isl.centre[0] + spec.patrolR * Math.cos(spec.startAngle)
@@ -696,9 +1128,125 @@ function buildWorld(): void {
     enemies.push(enemy)
   }
 
+  // The on-foot player — Kenney Mini Character (Male A), with a sword.
+  // Hidden until the player gets off the ship.
+  const walkerSpec: ModelSpec = {
+    file: `${MINI}/character-male-a.glb`,
+    pos: [0, 0, 0],
+    rotY: 0,
+    size: 2.4,
+    mode: 'ground',
+    color: 0x2f6df6,
+  }
+  walker.group = loadModel(walkerSpec, (_group, _inner, animations) => {
+    if (!walker.group) return
+    walker.group.visible = false
+    const mixer = new THREE.AnimationMixer(_inner)
+    walker.mixer = mixer
+    for (const clip of animations) {
+      walker.actions[clip.name] = mixer.clipAction(clip)
+    }
+    walker.actions['idle']?.play()
+  })
+  // Sword in the player's hand (rests at the hip, swings on ATTACK).
+  const swordSpec: ModelSpec = {
+    file: `${MINI}/weapon-sword.glb`,
+    pos: [0.5, 1.15, 0.15],
+    rotY: 0,
+    size: 1.3,
+    mode: 'ground',
+    color: 0xcccccc,
+  }
+  const swordGroup = loadModel(swordSpec, () => {})
+  swordGroup.rotation.z = -0.6
+  if (walker.group) walker.group.add(swordGroup)
+  walker.sword = swordGroup
+
+  // On-foot enemy pirates — Mini Characters in different colours, 2 per
+  // treasure island, patrolling between waypoints.
+  const footVariants = [
+    `${MINI}/character-raider.glb`,
+    `${MINI}/character-male-b.glb`,
+    `${MINI}/character-male-c.glb`,
+    `${MINI}/character-male-d.glb`,
+    `${MINI}/character-female-a.glb`,
+    `${MINI}/character-female-b.glb`,
+  ]
+  let variantIdx = 0
+  for (const isl of islands) {
+    for (let i = 0; i < 2; i++) {
+      const a = i === 0 ? 1.3 : 4.5
+      const rr = isl.radius * 0.5
+      const hx = isl.centre[0] + Math.cos(a) * rr
+      const hz = isl.centre[1] + Math.sin(a) * rr
+      const waypoints: [number, number][] = []
+      for (let w = 0; w < 3; w++) {
+        const wa = a + (w - 1) * 0.9
+        waypoints.push([
+          isl.centre[0] + Math.cos(wa) * (rr + (w === 1 ? 8 : -4)),
+          isl.centre[1] + Math.sin(wa) * (rr + (w === 1 ? 8 : -4)),
+        ])
+      }
+      const file = footVariants[variantIdx % footVariants.length]
+      variantIdx++
+      const spec: ModelSpec = {
+        file,
+        pos: [hx, groundY(hx, hz), hz],
+        rotY: a,
+        size: 2.4,
+        mode: 'ground',
+        color: 0xe23b3b,
+      }
+      const group = loadModel(spec, (_g, _inner, animations) => {
+        const fe = isl.footEnemies.find((f) => f.group === group)
+        if (!fe) return
+        const mixer = new THREE.AnimationMixer(_inner)
+        fe.mixer = mixer
+        for (const clip of animations) {
+          fe.actions[clip.name] = mixer.clipAction(clip)
+        }
+        fe.actions['idle']?.play()
+      })
+      const barCanvas = document.createElement('canvas')
+      barCanvas.width = 64
+      barCanvas.height = 10
+      const barCtx = barCanvas.getContext('2d')!
+      const barTex = new THREE.CanvasTexture(barCanvas)
+      const barSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: barTex, depthTest: true, transparent: true }),
+      )
+      barSprite.scale.set(3, 0.5, 1)
+      barSprite.position.y = 3.1
+      group.add(barSprite)
+      const fe: FootEnemy = {
+        group,
+        mixer: null,
+        actions: {},
+        hp: FOOT_ENEMY_HP,
+        alive: true,
+        defeatT: 0,
+        home: [hx, hz],
+        waypoints,
+        wpIndex: 0,
+        x: hx,
+        z: hz,
+        hitTimer: 0,
+        barSprite,
+        barCanvas,
+        barCtx,
+        barTex,
+        phase: Math.random() * Math.PI * 2,
+        moving: false,
+      }
+      drawFootBar(fe)
+      isl.footEnemies.push(fe)
+    }
+  }
+
   // Drag to look around (pointer events work for mouse + touch).
-  // While playing the drag orbits the camera around the player's ship and
-  // eases back behind it; on the menu it orbits the overview.
+  // While playing the drag orbits the camera around the player's ship (or
+  // walker on foot) and eases back behind it; on the menu it orbits the
+  // home-base overview.
   const el = r.domElement
   let dragging = false
   let lastX = 0
@@ -764,6 +1312,19 @@ function drawEnemyBar(enemy: Enemy): void {
   ctx.fillStyle = frac > 0.5 ? '#37d67a' : frac > 0.25 ? '#ffc233' : '#e23b3b'
   ctx.fillRect(3, 3, (w - 6) * frac, h - 6)
   enemy.barTex.needsUpdate = true
+}
+
+function drawFootBar(fe: FootEnemy): void {
+  const ctx = fe.barCtx
+  const w = fe.barCanvas.width
+  const h = fe.barCanvas.height
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = 'rgba(10, 30, 50, 0.85)'
+  ctx.fillRect(0, 0, w, h)
+  const frac = Math.max(0, fe.hp / FOOT_ENEMY_HP)
+  ctx.fillStyle = frac > 0.5 ? '#37d67a' : '#ffc233'
+  ctx.fillRect(2, 2, (w - 4) * frac, h - 4)
+  fe.barTex.needsUpdate = true
 }
 
 function spawnBall(from: 'player' | 'enemy', origin: THREE.Vector3, vel: THREE.Vector3, dmg: number): void {
@@ -847,7 +1408,7 @@ function nearestEnemyInRange(): Enemy | null {
 }
 
 function firePlayer(): void {
-  if (phase !== 'playing' || paused || !player.group) return
+  if (phase !== 'playing' || paused || mode !== 'ship' || !player.group) return
   if (player.fireTimer > 0) return
   const target = nearestEnemyInRange()
   if (!target) return
@@ -946,9 +1507,291 @@ function checkTakeover(isl: Island): void {
   updateHUD()
   updateObjective()
   const takenCount = islands.filter((i) => i.taken).length
-  if (takenCount >= 3) {
+  if (takenCount >= 7) {
     phase = 'won'
     showEnd(true)
+  }
+}
+
+// --- On foot: get off / board ------------------------------------------------
+function nearestShoreIsland(): number {
+  // Index into ISLAND_DEFS (0-6 treasure, 7 home) whose shore the ship is
+  // close enough to land on, or -1.
+  for (let i = 0; i < ISLAND_DEFS.length; i++) {
+    const def = ISLAND_DEFS[i]
+    const d = Math.hypot(player.x - def.centre[0], player.z - def.centre[1])
+    if (d < def.radius + 10) return i
+  }
+  return -1
+}
+
+function setMode(newMode: Mode): void {
+  mode = newMode
+  document.body.classList.toggle('mode-foot', mode === 'foot')
+  footWrapEl.classList.toggle('hidden', mode !== 'foot')
+  hideActionButtons()
+  updateObjective()
+}
+
+function getOffShip(): void {
+  if (phase !== 'playing' || paused || mode !== 'ship' || !walker.group) return
+  const idx = nearestShoreIsland()
+  if (idx < 0) return
+  const def = ISLAND_DEFS[idx]
+  // Step ashore: land just inside the island, facing its centre.
+  const dx = def.centre[0] - player.x
+  const dz = def.centre[1] - player.z
+  const len = Math.hypot(dx, dz) || 1
+  walker.x = def.centre[0] - (dx / len) * (def.radius - 3)
+  walker.z = def.centre[1] - (dz / len) * (def.radius - 3)
+  walker.islandIndex = idx
+  walker.heading = Math.atan2(dx, dz)
+  walker.group.position.set(walker.x, groundY(walker.x, walker.z), walker.z)
+  walker.group.rotation.y = walker.heading
+  walker.group.visible = true
+  walker.actions['idle']?.play()
+  setMode('foot')
+  dragAz = 0
+  dragPolar = 0
+}
+
+function boardShip(): void {
+  if (phase !== 'playing' || paused || mode !== 'foot' || !walker.group) return
+  const d = Math.hypot(walker.x - player.x, walker.z - player.z)
+  if (d > 10) return
+  walker.group.visible = false
+  setMode('ship')
+  dragAz = 0
+  dragPolar = 0
+}
+
+// --- On foot: treasure -------------------------------------------------------
+function currentIslandLoot(): LootSpot[] {
+  if (walker.islandIndex === 7) return homeIsland.loot
+  return islands[walker.islandIndex].loot
+}
+
+function nearestFootLoot(): LootSpot | null {
+  let best: LootSpot | null = null
+  let bestD = 4.5
+  for (const spot of currentIslandLoot()) {
+    if (spot.taken) continue
+    const d = Math.hypot(walker.x - spot.pos[0], walker.z - spot.pos[1])
+    if (d < bestD) {
+      bestD = d
+      best = spot
+    }
+  }
+  return best
+}
+
+function collectFootLoot(): void {
+  const spot = nearestFootLoot()
+  if (!spot || phase !== 'playing' || paused || mode !== 'foot') return
+  spot.taken = true
+  gold += spot.amount
+  if (spot.marker) spot.marker.visible = false
+  if (spot.ring) spot.ring.visible = false
+  spawnCoins(new THREE.Vector3(spot.pos[0], groundY(spot.pos[0], spot.pos[1]) + 1, spot.pos[1]))
+  walker.actions['pick-up']?.play()
+  window.setTimeout(() => {
+    if (mode === 'foot') walker.actions['idle']?.play()
+  }, 700)
+  updateHUD()
+  updateObjective()
+}
+
+// --- On foot: fighting -------------------------------------------------------
+function attackFoot(): void {
+  if (phase !== 'playing' || paused || mode !== 'foot') return
+  if (walker.attackTimer > 0) return
+  walker.attackTimer = ATTACK_COOLDOWN
+  walker.swingT = 0.0001 // sword swing animation
+  walker.actions['attack-melee-right']?.play()
+  window.setTimeout(() => {
+    if (mode === 'foot' && !walker.moving) walker.actions['idle']?.play()
+    else if (mode === 'foot') walker.actions['walk']?.play()
+  }, 500)
+  const isl = walker.islandIndex === 7 ? null : islands[walker.islandIndex]
+  if (!isl) return
+  for (const fe of isl.footEnemies) {
+    if (!fe.alive) continue
+    const d = Math.hypot(fe.x - walker.x, fe.z - walker.z)
+    if (d < ATTACK_RANGE) damageFootEnemy(fe, 1)
+  }
+}
+
+function damageFootEnemy(fe: FootEnemy, dmg: number): void {
+  if (!fe.alive) return
+  fe.hp -= dmg
+  drawFootBar(fe)
+  fe.group.scale.setScalar(1.15)
+  window.setTimeout(() => fe.group.scale.setScalar(1), 120)
+  if (fe.hp <= 0) defeatFootEnemy(fe)
+}
+
+function defeatFootEnemy(fe: FootEnemy): void {
+  fe.alive = false
+  fe.defeatT = 0.0001
+  fe.barSprite.visible = false
+  fe.actions['die']?.play()
+  gold += FOOT_ENEMY_DROP_GOLD
+  spawnCoins(new THREE.Vector3(fe.x, groundY(fe.x, fe.z) + 1, fe.z))
+  updateHUD()
+  updateObjective()
+}
+
+function damageWalker(dmg: number): void {
+  if (phase !== 'playing' || mode !== 'foot') return
+  walker.health = Math.max(0, walker.health - dmg)
+  footTextEl.textContent = `${walker.health}`
+  footFillEl.style.width = `${(walker.health / PLAYER_FOOT_MAX_HEALTH) * 100}%`
+  footFillEl.style.background = '#ff5a3c'
+  window.setTimeout(() => {
+    footFillEl.style.background = ''
+  }, 180)
+  if (walker.health <= 0) knockoutWalker()
+}
+
+function resetFootEnemies(): void {
+  for (const isl of islands) {
+    for (const fe of isl.footEnemies) {
+      fe.hp = FOOT_ENEMY_HP
+      fe.alive = true
+      fe.defeatT = 0
+      fe.hitTimer = 0
+      fe.wpIndex = 0
+      fe.x = fe.home[0]
+      fe.z = fe.home[1]
+      fe.group.position.set(fe.x, groundY(fe.x, fe.z), fe.z)
+      fe.group.rotation.set(0, 0, 0)
+      fe.group.visible = true
+      fe.barSprite.visible = true
+      drawFootBar(fe)
+      fe.actions['idle']?.play()
+    }
+  }
+}
+
+function fadeBlack(cb: () => void): void {
+  fadeEl.classList.add('show')
+  window.setTimeout(() => {
+    cb()
+    fadeEl.classList.remove('show')
+  }, 550)
+}
+
+function knockoutWalker(): void {
+  if (phase !== 'playing') return
+  gold = Math.max(0, gold - KNOCKOUT_GOLD_LOSS)
+  fadeBlack(() => {
+    walker.health = PLAYER_FOOT_MAX_HEALTH
+    walker.islandIndex = 7
+    walker.x = BED_POS[0]
+    walker.z = BED_POS[1] + 5
+    walker.heading = Math.PI
+    if (walker.group) {
+      walker.group.position.set(walker.x, groundY(walker.x, walker.z), walker.z)
+      walker.group.rotation.y = walker.heading
+      walker.group.visible = true
+    }
+    resetFootEnemies()
+    updateHUD()
+    objectiveEl.textContent = '😵 Knocked out! You woke up at home. -50 gold.'
+  })
+}
+
+// --- Sleep -------------------------------------------------------------------
+function nearBed(): boolean {
+  return mode === 'foot' && walker.islandIndex === 7 && Math.hypot(walker.x - BED_POS[0], walker.z - BED_POS[1]) < 6
+}
+
+function sleep(): void {
+  if (phase !== 'playing' || paused || !nearBed()) return
+  hideActionButtons()
+  fadeBlack(() => {
+    day++
+    dayTime = 0
+    hull = maxHull
+    walker.health = PLAYER_FOOT_MAX_HEALTH
+    walker.x = BED_POS[0]
+    walker.z = BED_POS[1] + 5
+    walker.heading = Math.PI
+    if (walker.group) {
+      walker.group.position.set(walker.x, groundY(walker.x, walker.z), walker.z)
+      walker.group.rotation.y = walker.heading
+    }
+    resetFootEnemies()
+    updateHUD()
+    updateObjective()
+  })
+}
+
+// --- Day / night ---------------------------------------------------------------
+const COL_DAY_SUN = new THREE.Color(0xfff3cf)
+const COL_SUNSET_SUN = new THREE.Color(0xff8a3c)
+const COL_NIGHT_SUN = new THREE.Color(0x8fb0ff)
+const COL_DAY_SEA = new THREE.Color(0x0fb8e8)
+const COL_SUNSET_SEA = new THREE.Color(0x2a7fd8)
+const COL_NIGHT_SEA = new THREE.Color(0x0a2a4d)
+const COL_DAY_SAND = new THREE.Color(0xffd98c)
+const COL_NIGHT_SAND = new THREE.Color(0x6a5a3a)
+const tmpColor = new THREE.Color()
+
+function updateDayNight(dt: number): void {
+  if (phase === 'playing' && !paused) {
+    dayTime += dt
+    if (dayTime >= DAY_LENGTH) {
+      // A new morning breaks — quick fade so the jump is not jarring.
+      dayTime -= DAY_LENGTH
+      day++
+      fadeEl.classList.add('show')
+      window.setTimeout(() => fadeEl.classList.remove('show'), 550)
+      updateHUD()
+    }
+  }
+  const t = dayTime
+  const dp = currentDayPhase()
+  // dayF: 1 = full day, 0.22 = deep night. sunsetF peaks mid-sunset.
+  let dayF = 1
+  let sunsetF = 0
+  if (t >= DAY_DAY_END && t < DAY_SUNSET_END) {
+    const k = (t - DAY_DAY_END) / (DAY_SUNSET_END - DAY_DAY_END)
+    dayF = 1 - k * 0.78
+    sunsetF = Math.sin(k * Math.PI)
+  } else if (t >= DAY_SUNSET_END) {
+    dayF = 0.22
+  }
+  if (scene) {
+    const wantSky = dp === 'day' ? skyDay : dp === 'sunset' ? skySunset : skyNight
+    if (wantSky && skyCurrent !== dp) {
+      scene.background = wantSky
+      skyCurrent = dp
+    }
+  }
+  if (sun) {
+    sun.intensity = 0.3 + 2.4 * dayF
+    tmpColor.copy(COL_DAY_SUN).lerp(COL_NIGHT_SUN, 1 - dayF)
+    tmpColor.lerp(COL_SUNSET_SUN, sunsetF * 0.6)
+    sun.color.copy(tmpColor)
+  }
+  if (hemi) hemi.intensity = 0.35 + 1.05 * dayF
+  if (seaMat) {
+    seaMat.color.copy(COL_DAY_SEA).lerp(COL_NIGHT_SEA, 1 - dayF)
+    seaMat.color.lerp(COL_SUNSET_SEA, sunsetF * 0.5)
+  }
+  if (sandMat) sandMat.color.copy(COL_DAY_SAND).lerp(COL_NIGHT_SAND, 1 - dayF)
+  if (stars) {
+    const mat = stars.material as THREE.PointsMaterial
+    mat.opacity = THREE.MathUtils.clamp((0.55 - dayF) / 0.55, 0, 1) * 0.9
+  }
+  if (lantern) {
+    lantern.intensity = (1 - dayF) * 1.8
+    if (mode === 'foot') {
+      lantern.position.set(walker.x, groundY(walker.x, walker.z) + 2.5, walker.z)
+    } else {
+      lantern.position.set(player.x, 3, player.z)
+    }
   }
 }
 
@@ -994,10 +1837,19 @@ function buyUpgrade(key: 'speed' | 'cannon' | 'hull'): void {
   refreshShop()
 }
 
+function hideActionButtons(): void {
+  digBtn.classList.remove('show')
+  getoffBtn.classList.remove('show')
+  boardBtn.classList.remove('show')
+  collectBtn.classList.remove('show')
+  sleepBtn.classList.remove('show')
+  fireBtn.classList.remove('ready')
+}
+
 function openShop(): void {
   if (phase !== 'playing') return
   paused = true
-  digBtn.classList.remove('show')
+  hideActionButtons()
   refreshShop()
   shopPanel.classList.remove('hidden')
 }
@@ -1010,11 +1862,10 @@ function closeShop(): void {
 // --- Win / lose / reset --------------------------------------------------------
 function showEnd(won: boolean): void {
   paused = true
-  digBtn.classList.remove('show')
-  fireBtn.classList.remove('ready')
+  hideActionButtons()
   endTitle.textContent = won ? '🏆 PIRATE KING!' : '💥 SUNK!'
   endSub.textContent = won
-    ? `You took all 3 islands and ruled the seas — with ${gold} gold!`
+    ? `You took all 7 islands and ruled the seas — with ${gold} gold!`
     : 'Your ship went down… but a true pirate always sails again.'
   endBtn.textContent = won ? '▶ PLAY AGAIN' : '↻ RETRY'
   endOverlay.classList.remove('hidden')
@@ -1027,13 +1878,19 @@ function resetRun(): void {
   upgrades.speed = 0
   upgrades.cannon = 0
   upgrades.hull = 0
-  player.x = -12
-  player.z = 24
-  player.heading = Math.atan2(-14, -20)
+  day = 1
+  dayTime = 0
+  player.x = PLAYER_SPAWN[0]
+  player.z = PLAYER_SPAWN[1]
+  player.heading = PLAYER_SPAWN_HEADING
   player.speed = 0
   player.fireTimer = 0
   player.sinkT = 0
   playTime = 0
+  walker.health = PLAYER_FOOT_MAX_HEALTH
+  walker.attackTimer = 0
+  walker.swingT = 0
+  if (walker.group) walker.group.visible = false
   if (player.group) {
     player.group.position.set(player.x, 0, player.z)
     player.group.rotation.set(0, player.heading, 0)
@@ -1057,7 +1914,18 @@ function resetRun(): void {
     isl.taken = false
     if (isl.xMark) isl.xMark.visible = true
     if (isl.takeFlag) isl.takeFlag.visible = false
+    for (const spot of isl.loot) {
+      spot.taken = false
+      if (spot.marker) spot.marker.visible = true
+      if (spot.ring) spot.ring.visible = true
+    }
   }
+  for (const spot of homeIsland.loot) {
+    spot.taken = false
+    if (spot.marker) spot.marker.visible = true
+    if (spot.ring) spot.ring.visible = true
+  }
+  resetFootEnemies()
   for (const b of balls) {
     if (scene) scene.remove(b.mesh)
   }
@@ -1068,10 +1936,12 @@ function resetRun(): void {
   particles.length = 0
   paused = false
   phase = 'playing'
+  setMode('ship')
   endOverlay.classList.add('hidden')
   shopPanel.classList.add('hidden')
   dragAz = 0
   dragPolar = 0
+  camRadius = 42
   updateHUD()
   updateObjective()
 }
@@ -1080,9 +1950,13 @@ function resetRun(): void {
 function updateHUD(): void {
   goldEl.textContent = `${gold}`
   const taken = islands.filter((i) => i.taken).length
-  islandsEl.textContent = `${taken}/3`
+  islandsEl.textContent = `${taken}/7`
   hullFillEl.style.width = `${Math.max(0, (hull / maxHull) * 100)}%`
   hullTextEl.textContent = `${hull}`
+  const dp = currentDayPhase()
+  dayEl.textContent = dp === 'day' ? `☀️ Day ${day}` : dp === 'sunset' ? `🌇 Day ${day}` : `🌙 Day ${day} · night!`
+  footTextEl.textContent = `${walker.health}`
+  footFillEl.style.width = `${Math.max(0, (walker.health / PLAYER_FOOT_MAX_HEALTH) * 100)}%`
 }
 
 function updateObjective(): void {
@@ -1092,6 +1966,28 @@ function updateObjective(): void {
   }
   if (phase === 'lost') {
     objectiveEl.textContent = '💥 Sunk! Tap RETRY to sail again.'
+    return
+  }
+  const dp = currentDayPhase()
+  if (mode === 'foot') {
+    if (dp === 'night' && walker.islandIndex === 7) {
+      objectiveEl.textContent = '🌙 Night! Find your bedroom in the castle and SLEEP!'
+      return
+    }
+    if (dp === 'night') {
+      objectiveEl.textContent = '🌙 Night is coming — sail home and sleep in your castle!'
+      return
+    }
+    const loot = nearestFootLoot()
+    if (loot) {
+      objectiveEl.textContent = loot.kind === 'buried' ? '⛏ Dig here! Tap DIG for treasure!' : '🎁 A chest! Tap COLLECT!'
+      return
+    }
+    objectiveEl.textContent = '🚶 Find treasure on this island — watch out for pirates!'
+    return
+  }
+  if (dp === 'night') {
+    objectiveEl.textContent = '🌙 Night! Sail home to your castle and sleep!'
     return
   }
   for (const isl of islands) {
@@ -1129,6 +2025,13 @@ function updatePlayer(dt: number, t: number): void {
     g.rotation.z = player.sinkT * 0.55
     return
   }
+  if (mode === 'foot') {
+    // The ship is anchored while the player walks — it just bobs.
+    g.position.y = Math.sin(t * 0.9 + player.phase) * 0.12
+    g.rotation.z = Math.sin(t * 0.7 + player.phase) * 0.02
+    g.rotation.x = Math.sin(t * 0.55 + player.phase) * 0.012
+    return
+  }
   // Steering — needs a little speed to bite, like a real ship.
   const turnFactor = THREE.MathUtils.clamp(Math.abs(player.speed) / 4, 0, 1)
   if (input.left) player.heading += PLAYER_TURN * turnFactor * dt
@@ -1148,7 +2051,7 @@ function updatePlayer(dt: number, t: number): void {
   const nz = player.z + Math.cos(player.heading) * player.speed * dt
   if (!hitsIsland(nx, player.z)) player.x = nx
   if (!hitsIsland(player.x, nz)) player.z = nz
-  // World bounds — the open sea ends here (bigger map is a later phase).
+  // World bounds — the open sea ends here.
   const d0 = Math.hypot(player.x, player.z)
   if (d0 > WORLD_BOUND) {
     player.x *= WORLD_BOUND / d0
@@ -1193,11 +2096,12 @@ function updateEnemies(dt: number, t: number): void {
     g.rotation.y = -e.angle
     g.rotation.z = Math.sin(t * 0.7 + e.phase) * 0.02
     g.rotation.x = Math.sin(t * 0.55 + e.phase) * 0.012
-    // Shoot back at the player — slowly and fairly. No firing during the
-    // 5s grace period after PLAY, and the in-range timer only counts once
-    // grace is over, so the 2.5s first-shot delay starts fresh after it.
+    // Shoot back at the player — slowly and fairly, and only while the
+    // player is actually on the ship. No firing during the 5s grace period
+    // after PLAY, and the in-range timer only counts once grace is over,
+    // so the 2.5s first-shot delay starts fresh after it.
     const distP = Math.hypot(player.x - x, player.z - z)
-    if (phase === 'playing' && playTime > ENEMY_FIRE_GRACE && distP < ENEMY_FIRE_RANGE) {
+    if (phase === 'playing' && mode === 'ship' && playTime > ENEMY_FIRE_GRACE && distP < ENEMY_FIRE_RANGE) {
       e.inRangeTimer += dt
       e.fireTimer -= dt
       if (e.inRangeTimer > ENEMY_FIRE_FIRST_DELAY && e.fireTimer <= 0) {
@@ -1273,6 +2177,197 @@ function updateParticles(dt: number): void {
   }
 }
 
+function walkerOnLand(x: number, z: number): boolean {
+  // The walker stays on the island they landed on — no walking into the sea.
+  const def = ISLAND_DEFS[walker.islandIndex]
+  return Math.hypot(x - def.centre[0], z - def.centre[1]) < def.radius - 2.5
+}
+
+function updateWalker(dt: number, t: number): void {
+  const g = walker.group
+  if (!g || mode !== 'foot') return
+  walker.attackTimer = Math.max(0, walker.attackTimer - dt)
+  // Sword swing animation
+  if (walker.swingT > 0) {
+    walker.swingT += dt / 0.25
+    if (walker.swingT >= 1) {
+      walker.swingT = 0
+      if (walker.sword) walker.sword.rotation.z = -0.6
+    } else if (walker.sword) {
+      walker.sword.rotation.z = -0.6 - Math.sin(walker.swingT * Math.PI) * 1.6
+    }
+  }
+  // Camera-relative movement: joystick + WASD/arrows.
+  let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0) + joyVec.x
+  let iy = (input.fwd ? 1 : 0) - (input.back ? 1 : 0) + joyVec.y
+  const len = Math.hypot(ix, iy)
+  if (len > 1) {
+    ix /= len
+    iy /= len
+  }
+  walker.moving = len > 0.1
+  if (walker.moving && camera) {
+    // Forward = away from the camera, right = camera-right.
+    const fx = (walker.x - camera.position.x)
+    const fz = (walker.z - camera.position.z)
+    const fl = Math.hypot(fx, fz) || 1
+    const fwdX = fx / fl
+    const fwdZ = fz / fl
+    const rightX = -fwdZ
+    const rightZ = fwdX
+    const mx = fwdX * iy + rightX * ix
+    const mz = fwdZ * iy + rightZ * ix
+    walker.heading = Math.atan2(mx, mz)
+    const step = WALK_SPEED * Math.min(1, len) * dt
+    const nx = walker.x + mx * step
+    const nz = walker.z + mz * step
+    // Slide along castle walls + stay on land (axis-separated, like the ship).
+    if (walkerOnLand(nx, walker.z) && !blockedByCastle(nx, walker.z)) walker.x = nx
+    if (walkerOnLand(walker.x, nz) && !blockedByCastle(walker.x, nz)) walker.z = nz
+  }
+  // Walk bob + facing
+  const bob = walker.moving ? Math.abs(Math.sin(t * 9)) * 0.12 : 0
+  g.position.set(walker.x, groundY(walker.x, walker.z) + bob, walker.z)
+  g.rotation.y = walker.heading
+  // Idle / walk animation
+  const want = walker.moving ? 'walk' : 'idle'
+  const current = walker.actions[want]
+  if (current && !current.isRunning()) {
+    for (const key of Object.keys(walker.actions)) {
+      if (key !== want) walker.actions[key].stop()
+    }
+    current.play()
+  }
+  if (walker.mixer) walker.mixer.update(dt)
+}
+
+function updateFootEnemies(dt: number, t: number): void {
+  const dp = currentDayPhase()
+  for (const isl of islands) {
+    for (const fe of isl.footEnemies) {
+      const g = fe.group
+      if (!fe.alive) {
+        // Fall flat, then disappear.
+        if (fe.defeatT > 0 && fe.defeatT < 1.2) {
+          fe.defeatT += dt
+          g.rotation.x = -Math.min(1.4, fe.defeatT * 2)
+          if (fe.defeatT >= 1.2) g.visible = false
+        }
+        continue
+      }
+      fe.hitTimer = Math.max(0, fe.hitTimer - dt)
+      const distToWalker = Math.hypot(walker.x - fe.x, walker.z - fe.z)
+      const chasing = mode === 'foot' && walker.islandIndex === isl.index && distToWalker < FOOT_ENEMY_CHASE_RANGE
+      let mx = 0
+      let mz = 0
+      let moving = false
+      if (chasing) {
+        const speed = dp === 'night' ? FOOT_ENEMY_NIGHT_SPEED : FOOT_ENEMY_CHASE_SPEED
+        mx = ((walker.x - fe.x) / (distToWalker || 1)) * speed * dt
+        mz = ((walker.z - fe.z) / (distToWalker || 1)) * speed * dt
+        moving = true
+      } else {
+        const wp = fe.waypoints[fe.wpIndex]
+        const d = Math.hypot(wp[0] - fe.x, wp[1] - fe.z)
+        if (d < 1.5) {
+          fe.wpIndex = (fe.wpIndex + 1) % fe.waypoints.length
+        } else {
+          mx = ((wp[0] - fe.x) / d) * 2.5 * dt
+          mz = ((wp[1] - fe.z) / d) * 2.5 * dt
+          moving = true
+        }
+      }
+      if (moving) {
+        const nx = fe.x + mx
+        const nz = fe.z + mz
+        // Stay on their island.
+        if (Math.hypot(nx - isl.centre[0], nz - isl.centre[1]) < isl.radius - 2.5) {
+          fe.x = nx
+          fe.z = nz
+        }
+        g.rotation.y = Math.atan2(mx, mz)
+      }
+      fe.moving = moving
+      // Touch the player and it hurts (1s between hits).
+      if (chasing && distToWalker < 1.8 && fe.hitTimer <= 0) {
+        damageWalker(FOOT_ENEMY_TOUCH_DAMAGE)
+        fe.hitTimer = FOOT_ENEMY_TOUCH_COOLDOWN
+      }
+      g.position.set(fe.x, groundY(fe.x, fe.z) + (moving ? Math.abs(Math.sin(t * 9 + fe.phase)) * 0.1 : 0), fe.z)
+      const want = moving ? 'walk' : 'idle'
+      const current = fe.actions[want]
+      if (current && !current.isRunning()) {
+        for (const key of Object.keys(fe.actions)) {
+          if (key !== want) fe.actions[key].stop()
+        }
+        current.play()
+      }
+      if (fe.mixer) fe.mixer.update(dt)
+    }
+  }
+}
+
+// --- Minimap -------------------------------------------------------------------
+const minimapCtx = minimapEl.getContext('2d')!
+function updateMinimap(): void {
+  const ctx = minimapCtx
+  const S = 130
+  const k = S / 680 // world ±340 -> 130px
+  const px = (x: number): number => S / 2 + x * k
+  const py = (z: number): number => S / 2 + z * k
+  ctx.clearRect(0, 0, S, S)
+  ctx.fillStyle = 'rgba(6, 42, 74, 0.6)'
+  ctx.beginPath()
+  ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2)
+  ctx.clip()
+  for (let i = 0; i < ISLAND_DEFS.length; i++) {
+    const def = ISLAND_DEFS[i]
+    const r = Math.max(2.5, def.radius * k)
+    ctx.beginPath()
+    ctx.arc(px(def.centre[0]), py(def.centre[1]), r, 0, Math.PI * 2)
+    if (def.home) {
+      ctx.fillStyle = '#ffd94d'
+      ctx.fill()
+      ctx.strokeStyle = '#b97d0e'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      ctx.fillStyle = '#5b3a00'
+      ctx.font = 'bold 9px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('H', px(def.centre[0]), py(def.centre[1]))
+    } else {
+      const taken = islands[i].taken
+      ctx.fillStyle = taken ? '#ffd94d' : '#ffe9b0'
+      ctx.fill()
+      ctx.strokeStyle = taken ? '#b97d0e' : 'rgba(90, 60, 0, 0.4)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+    }
+  }
+  // Enemy ships (red dots)
+  ctx.fillStyle = '#e23b3b'
+  for (const e of enemies) {
+    if (e.sunk) continue
+    ctx.beginPath()
+    ctx.arc(px(e.group.position.x), py(e.group.position.z), 2.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  // You: gold dot on the ship, white dot on foot.
+  ctx.beginPath()
+  ctx.arc(px(mode === 'foot' ? walker.x : player.x), py(mode === 'foot' ? walker.z : player.z), 4, 0, Math.PI * 2)
+  ctx.fillStyle = mode === 'foot' ? '#ffffff' : '#ffd94d'
+  ctx.fill()
+  ctx.strokeStyle = '#14425e'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.restore()
+}
+
 // --- Input -------------------------------------------------------------------
 function holdButton(el: HTMLElement, on: () => void, off: () => void): void {
   const start = (e: PointerEvent) => {
@@ -1299,7 +2394,18 @@ fireBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault()
   firePlayer()
 })
-digBtn.addEventListener('click', () => digTreasure())
+digBtn.addEventListener('click', () => {
+  if (mode === 'ship') digTreasure()
+  else collectFootLoot()
+})
+collectBtn.addEventListener('click', () => collectFootLoot())
+getoffBtn.addEventListener('click', () => getOffShip())
+boardBtn.addEventListener('click', () => boardShip())
+attackBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault()
+  attackFoot()
+})
+sleepBtn.addEventListener('click', () => sleep())
 shopBtn.addEventListener('click', () => {
   if (shopPanel.classList.contains('hidden')) openShop()
   else closeShop()
@@ -1312,6 +2418,49 @@ document.querySelectorAll<HTMLButtonElement>('.shop-buy').forEach((btn) => {
 })
 endBtn.addEventListener('click', () => resetRun())
 
+// Virtual joystick (on foot): drag to walk, camera-relative.
+let joyPointer: number | null = null
+function joySet(e: PointerEvent): void {
+  const rect = joystickEl.getBoundingClientRect()
+  const cx = rect.left + rect.width / 2
+  const cy = rect.top + rect.height / 2
+  let dx = e.clientX - cx
+  let dy = e.clientY - cy
+  const len = Math.hypot(dx, dy)
+  const max = 45
+  if (len > max) {
+    dx = (dx / len) * max
+    dy = (dy / len) * max
+  }
+  joyVec.x = dx / max
+  joyVec.y = -dy / max
+  joyKnobEl.style.transform = `translate(${dx}px, ${dy}px)`
+}
+joystickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault()
+  joyPointer = e.pointerId
+  try {
+    joystickEl.setPointerCapture(e.pointerId)
+  } catch {
+    // ignore
+  }
+  joySet(e)
+})
+joystickEl.addEventListener('pointermove', (e) => {
+  if (joyPointer !== e.pointerId) return
+  joySet(e)
+})
+const joyEnd = (e: PointerEvent) => {
+  if (joyPointer !== e.pointerId) return
+  joyPointer = null
+  joyVec.x = 0
+  joyVec.y = 0
+  joyKnobEl.style.transform = ''
+}
+joystickEl.addEventListener('pointerup', joyEnd)
+joystickEl.addEventListener('pointercancel', joyEnd)
+joystickEl.addEventListener('contextmenu', (e) => e.preventDefault())
+
 window.addEventListener('keydown', (e) => {
   if (e.repeat) {
     if (e.code === 'Space') e.preventDefault()
@@ -1321,10 +2470,12 @@ window.addEventListener('keydown', (e) => {
     case 'KeyW':
     case 'ArrowUp':
       input.sail = true
+      input.fwd = true
       break
     case 'KeyS':
     case 'ArrowDown':
       input.reverse = true
+      input.back = true
       break
     case 'KeyA':
     case 'ArrowLeft':
@@ -1336,10 +2487,16 @@ window.addEventListener('keydown', (e) => {
       break
     case 'Space':
       e.preventDefault()
-      firePlayer()
+      if (mode === 'ship') firePlayer()
+      else attackFoot()
       break
     case 'KeyE':
-      digTreasure()
+      if (mode === 'ship') digTreasure()
+      else collectFootLoot()
+      break
+    case 'KeyF':
+      if (mode === 'ship') getOffShip()
+      else boardShip()
       break
     case 'KeyU':
       if (shopPanel.classList.contains('hidden')) openShop()
@@ -1355,10 +2512,12 @@ window.addEventListener('keyup', (e) => {
     case 'KeyW':
     case 'ArrowUp':
       input.sail = false
+      input.fwd = false
       break
     case 'KeyS':
     case 'ArrowDown':
       input.reverse = false
+      input.back = false
       break
     case 'KeyA':
     case 'ArrowLeft':
@@ -1376,12 +2535,17 @@ function startLoop(): void {
   const clock = new THREE.Clock()
   let frames = 0
   let fpsTimer = 0
+  let minimapTimer = 0
   const animate = () => {
     requestAnimationFrame(animate)
     if (!renderer || !scene || !camera) return
     const dt = Math.min(clock.getDelta(), 0.1)
     const t = clock.elapsedTime
     const playing = phase === 'playing' && !paused
+
+    // Day / night always updates its visuals; the clock only advances
+    // while actually playing (not on the menu, not in the shop).
+    updateDayNight(dt)
 
     // Water waves — damped to flat right at the islands, so the waterline
     // on the sand never moves and the islands look anchored.
@@ -1404,10 +2568,10 @@ function startLoop(): void {
       b.obj.position.y = b.baseY + Math.sin(t * 0.9 + b.phase) * 0.12
     }
 
-    // Clouds drift
+    // Clouds drift across the bigger map
     for (let i = 0; i < clouds.length; i++) {
       clouds[i].position.x += dt * (0.4 + (i % 3) * 0.2)
-      if (clouds[i].position.x > 110) clouds[i].position.x = -110
+      if (clouds[i].position.x > 320) clouds[i].position.x = -320
     }
 
     // Treasure X marks pulse gently.
@@ -1415,6 +2579,12 @@ function startLoop(): void {
       if (isl.xMark && isl.xMark.visible) {
         const s = 1 + Math.sin(t * 2) * 0.07
         isl.xMark.scale.setScalar(s)
+      }
+      for (const spot of isl.loot) {
+        if (spot.kind === 'buried' && spot.marker && spot.marker.visible) {
+          const s = 0.8 * (1 + Math.sin(t * 2) * 0.07)
+          spot.marker.scale.setScalar(s)
+        }
       }
     }
 
@@ -1438,14 +2608,29 @@ function startLoop(): void {
       updatePlayer(dt, t)
       updateEnemies(dt, t)
       updateBalls(dt)
+      updateWalker(dt, t)
+      updateFootEnemies(dt, t)
       // Drag offset eases back to zero so the camera settles behind the ship.
       dragAz *= Math.pow(0.25, dt)
       dragPolar *= Math.pow(0.25, dt)
-      // FIRE / DIG button states
+      // Button states
       const target = nearestEnemyInRange()
-      fireBtn.classList.toggle('ready', target !== null && player.fireTimer <= 0)
-      const dig = nearestDigIsland()
-      digBtn.classList.toggle('show', dig !== null)
+      fireBtn.classList.toggle('ready', mode === 'ship' && target !== null && player.fireTimer <= 0)
+      const dig = mode === 'ship' ? nearestDigIsland() : null
+      if (dig) digBtn.textContent = '⛏ DIG (+100)'
+      const footLoot = mode === 'foot' ? nearestFootLoot() : null
+      if (mode === 'foot' && footLoot && footLoot.kind === 'buried') {
+        digBtn.textContent = '⛏ DIG'
+        digBtn.classList.add('show')
+      } else if (dig) {
+        digBtn.classList.add('show')
+      } else {
+        digBtn.classList.remove('show')
+      }
+      collectBtn.classList.toggle('show', mode === 'foot' && footLoot !== null && footLoot.kind === 'chest')
+      getoffBtn.classList.toggle('show', mode === 'ship' && nearestShoreIsland() >= 0)
+      boardBtn.classList.toggle('show', mode === 'foot' && Math.hypot(walker.x - player.x, walker.z - player.z) < 10)
+      sleepBtn.classList.toggle('show', nearBed())
     } else if (phase === 'lost' || phase === 'won') {
       // Keep the sinking animation + particles running on the end screens.
       if (phase === 'lost') updatePlayer(dt, t)
@@ -1453,24 +2638,55 @@ function startLoop(): void {
     }
     updateParticles(dt)
 
-    // Camera: dead-still overview on the menu; smooth follow behind the
-    // player's ship while playing (drag offsets it, then it settles back).
+    // Minimap, ~4x a second.
+    minimapTimer += dt
+    if (minimapTimer > 0.25) {
+      minimapTimer = 0
+      updateMinimap()
+    }
+
+    // Sun follows the focus point so shadows stay crisp on a 320-radius map.
+    if (sun) {
+      const fx = phase === 'menu' ? 0 : mode === 'foot' ? walker.x : player.x
+      const fz = phase === 'menu' ? 55 : mode === 'foot' ? walker.z : player.z
+      sun.position.set(fx + 70, 100, fz + 40)
+      sun.target.position.set(fx, 0, fz)
+      sun.target.updateMatrixWorld()
+    }
+
+    // Camera: dead-still overview of the home base on the menu; smooth
+    // follow behind the player's ship (closer follow on foot) while
+    // playing (drag offsets it, then it settles back).
     const aspect = holder.clientWidth / Math.max(holder.clientHeight, 1)
-    const viewRadius = camRadius * (aspect < 1 ? 1.7 : 1)
     if (phase === 'menu') {
+      const menuRadius = 55 * (aspect < 1 ? 1.7 : 1)
       const az = dragAz
       const polar = 0.98 + dragPolar
-      const target = new THREE.Vector3(-4, 1, -4)
+      const target = new THREE.Vector3(0, 2, 55)
       camera.position.set(
-        target.x + viewRadius * Math.sin(polar) * Math.sin(az),
-        target.y + viewRadius * Math.cos(polar),
-        target.z + viewRadius * Math.sin(polar) * Math.cos(az),
+        target.x + menuRadius * Math.sin(polar) * Math.sin(az),
+        target.y + menuRadius * Math.cos(polar),
+        target.z + menuRadius * Math.sin(polar) * Math.cos(az),
       )
       camera.lookAt(target)
     } else {
-      const az = player.heading + Math.PI + dragAz
-      const polar = 0.98 + dragPolar
-      const target = new THREE.Vector3(player.x, 2, player.z)
+      const onFoot = mode === 'foot'
+      const focusX = onFoot ? walker.x : player.x
+      const focusZ = onFoot ? walker.z : player.z
+      const focusY = onFoot ? groundY(walker.x, walker.z) + 1.5 : 2
+      const focusHeading = onFoot ? walker.heading : player.heading
+      // On foot the camera is closer and looks down more steeply, so the
+      // little walker reads big and the ship behind does not fill the frame.
+      // Inside the castle the camera goes higher and steeper still, so it
+      // looks OVER the 10-tall walls into the courtyard instead of staring
+      // at the outside of the south wall.
+      const inCastle =
+        onFoot && walker.x > -21 && walker.x < 21 && walker.z > 27 && walker.z < 69
+      const baseRadius = onFoot ? (inCastle ? 16 : 13) : camRadius
+      const viewRadius = baseRadius * (aspect < 1 ? 1.7 : 1)
+      const az = focusHeading + Math.PI + dragAz
+      const polar = (onFoot ? (inCastle ? 0.5 : 0.72) : 0.98) + dragPolar
+      const target = new THREE.Vector3(focusX, focusY, focusZ)
       camera.position.set(
         target.x + viewRadius * Math.sin(polar) * Math.sin(az),
         target.y + viewRadius * Math.cos(polar),
@@ -1483,19 +2699,43 @@ function startLoop(): void {
     renderer.render(scene, camera)
 
     // Probe state (exposed for testing; not shown in the UI)
+    let lootLeft = 0
+    const lootState: { x: number; z: number; kind: string; taken: boolean }[] = []
+    for (const isl of islands) {
+      lootLeft += isl.loot.filter((s) => !s.taken).length
+      for (const s of isl.loot) lootState.push({ x: Math.round(s.pos[0] * 10) / 10, z: Math.round(s.pos[1] * 10) / 10, kind: s.kind, taken: s.taken })
+    }
+    lootLeft += homeIsland.loot.filter((s) => !s.taken).length
+    for (const s of homeIsland.loot) lootState.push({ x: Math.round(s.pos[0] * 10) / 10, z: Math.round(s.pos[1] * 10) / 10, kind: s.kind, taken: s.taken })
+    let footAlive = 0
+    const footState: { x: number; z: number; hp: number; alive: boolean }[] = []
+    for (const isl of islands) {
+      footAlive += isl.footEnemies.filter((f) => f.alive).length
+      for (const f of isl.footEnemies) footState.push({ x: Math.round(f.x * 10) / 10, z: Math.round(f.z * 10) / 10, hp: f.hp, alive: f.alive })
+    }
     W.__state = {
       phase,
+      mode,
       gold,
       hull,
       maxHull,
       islands: islands.filter((i) => i.taken).length,
+      day,
+      dayPhase: currentDayPhase(),
+      dayTime: Math.round(dayTime * 10) / 10,
+      footHealth: walker.health,
       playerPos: [Math.round(player.x * 10) / 10, Math.round(player.z * 10) / 10],
+      footPos: [Math.round(walker.x * 10) / 10, Math.round(walker.z * 10) / 10],
       speed: Math.round(player.speed * 10) / 10,
       enemies: enemies.map((e) => ({
       hp: e.hp,
       sunk: e.sunk,
       pos: [Math.round(e.group.position.x * 10) / 10, Math.round(e.group.position.z * 10) / 10] as [number, number],
     })),
+      footEnemiesAlive: footAlive,
+      footEnemies: footState,
+      loot: lootState,
+      lootLeft,
       digAvailable: nearestDigIsland() !== null,
       heading: Math.round(player.heading * 100) / 100,
       playTime: Math.round(playTime * 10) / 10,
@@ -1550,11 +2790,46 @@ W.__setHull = (n: number) => {
     showEnd(false)
   }
 }
+W.__setFootHealth = (n: number) => {
+  walker.health = Math.max(0, n)
+  updateHUD()
+  if (walker.health <= 0 && phase === 'playing' && mode === 'foot') knockoutWalker()
+}
+W.__setDayTime = (t: number) => {
+  dayTime = THREE.MathUtils.clamp(t, 0, DAY_LENGTH - 1)
+  updateHUD()
+  updateObjective()
+}
 W.__teleport = (x: number, z: number) => {
   player.x = x
   player.z = z
   player.speed = 0
   if (player.group) player.group.position.set(x, 0, z)
+}
+W.__setHeading = (h: number) => {
+  player.heading = h
+}
+W.__teleportFoot = (x: number, z: number) => {
+  // Force on-foot mode at the given spot (finds which island it is on).
+  let idx = 7
+  let bestD = Infinity
+  for (let i = 0; i < ISLAND_DEFS.length; i++) {
+    const d = Math.hypot(x - ISLAND_DEFS[i].centre[0], z - ISLAND_DEFS[i].centre[1])
+    if (d < bestD) {
+      bestD = d
+      idx = i
+    }
+  }
+  walker.x = x
+  walker.z = z
+  walker.islandIndex = idx
+  walker.heading = 0
+  if (walker.group) {
+    walker.group.position.set(x, groundY(x, z), z)
+    walker.group.rotation.y = 0
+    walker.group.visible = true
+  }
+  if (mode !== 'foot') setMode('foot')
 }
 
 updateHUD()
