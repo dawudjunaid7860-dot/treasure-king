@@ -168,3 +168,17 @@ Credit shown in the game homepage: "3D models: Kenney (kenney.nl), CC0".
 - Still NOT verified: real-phone touch feel, fps and fun — only Dawud's
   iPhone can confirm those. The bigger map (~1000x, more islands) is
   still a later phase, NOT built.
+- **Player-flag fix (2026-12-05, small fix, NOT yet pushed/deployed):** the
+  live probe found the player's ship looked like the red-flag enemy it has
+  to sink. Cause: the red-flag enemy spawns ~8 units from the player, so
+  its big red flag read as the player's flag; the player's own model flags
+  (`flag-c` meshes in `ship-pirate-large.glb`, dark-grey in the shared
+  colormap atlas) were unreadable. Fix: the model's little flags are
+  recoloured solid black in code, and a big GOLD flag (same size as the
+  enemy flags) flies from the player's mast — gold is already the player's
+  colour (X marks, takeover flags, coins). Black was tried first and
+  vanished against the player's own black sails. Enemy flags (red/blue/
+  purple) and the objective text are unchanged. Verified in the headless
+  probe (844×390, zero errors, 43/43 models): at normal play zoom the
+  player's mast flies a big gold flag next to the enemy's big red flag —
+  clearly different at a glance.
