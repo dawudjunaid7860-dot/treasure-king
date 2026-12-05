@@ -362,7 +362,7 @@ function cannonDamage(): number {
 // --- Flag + marker builders ------------------------------------------------
 // A small low-poly flag: pole + coloured cloth. Enemy flags are tinted
 // red / blue / purple so each enemy is easy to tell apart; the player's
-// takeover flag is gold.
+// ship flag is gold and the takeover flag on a taken island is gold too.
 function makeFlag(color: number, poleH: number, flagW: number, flagH: number): THREE.Group {
   const g = new THREE.Group()
   const pole = new THREE.Mesh(
@@ -608,8 +608,33 @@ function buildWorld(): void {
     mode: 'float',
     color: 0x6b4a2f,
   }
-  player.group = loadModel(playerSpec, () => {})
+  player.group = loadModel(playerSpec, (_group, inner) => {
+    // The model's own little flags are dark grey and unreadable, and the
+    // red-flag enemy spawns right next to the player — so the player's ship
+    // looked like the enemy it has to sink. Make the model's flags solid
+    // black, so nothing on the player's ship can read as red/blue/purple.
+    const blackMat = new THREE.MeshStandardMaterial({
+      color: 0x141414,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
+    })
+    inner.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (mesh.isMesh && mesh.name.toLowerCase().includes('flag')) {
+        mesh.material = blackMat
+      }
+    })
+  })
   player.phase = Math.random() * Math.PI * 2
+  // Big GOLD flag on the player's mast (same size treatment as the enemy
+  // flags) — the player must read at a glance, never as the red/blue/
+  // purple enemy. Black was tried first and vanished against the player's
+  // own black sails; gold pops against the sails, the sky and the sea, and
+  // gold is already the player's colour (X marks, takeover flags, coins).
+  // Enemy flags are untouched.
+  const playerFlag = makeFlag(0xffc233, 17 * 0.55, 17 * 0.3, 17 * 0.2)
+  playerFlag.position.set(0, 17 * 0.28, -17 * 0.05)
+  player.group.add(playerFlag)
 
   // Enemy ships — one guarding each island, each with its own flag colour.
   for (const spec of ENEMY_SPECS) {
