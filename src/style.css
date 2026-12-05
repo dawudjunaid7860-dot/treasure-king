@@ -1,0 +1,288 @@
+* { box-sizing: border-box; }
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif;
+  background: #8fd4f2;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Homepage ---------- */
+#menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  z-index: 10;
+}
+
+.menu-sky {
+  flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 16px;
+  background: linear-gradient(180deg, #7ecbf2 0%, #a5dcf5 55%, #c9ecfa 100%);
+  overflow: hidden;
+}
+
+.menu-sun {
+  position: absolute;
+  top: 8%;
+  right: 12%;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 40%, #fff8d0, #ffd94d 70%);
+  box-shadow: 0 0 40px 12px rgba(255, 220, 90, 0.55);
+}
+
+.menu-cloud {
+  position: absolute;
+  background: #fff;
+  border-radius: 999px;
+  opacity: 0.9;
+}
+.menu-cloud::before,
+.menu-cloud::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+  border-radius: 50%;
+}
+.menu-cloud.c1 { width: 110px; height: 30px; top: 14%; left: 8%; }
+.menu-cloud.c1::before { width: 46px; height: 46px; top: -22px; left: 18px; }
+.menu-cloud.c1::after { width: 32px; height: 32px; top: -14px; right: 16px; }
+.menu-cloud.c2 { width: 80px; height: 24px; top: 30%; right: 6%; }
+.menu-cloud.c2::before { width: 34px; height: 34px; top: -16px; left: 12px; }
+.menu-cloud.c2::after { width: 24px; height: 24px; top: -10px; right: 12px; }
+.menu-cloud.c3 { width: 130px; height: 34px; top: 58%; left: 4%; opacity: 0.75; }
+.menu-cloud.c3::before { width: 52px; height: 52px; top: -24px; left: 24px; }
+.menu-cloud.c3::after { width: 36px; height: 36px; top: -16px; right: 20px; }
+
+.title {
+  margin: 0;
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  font-size: clamp(52px, 11vw, 96px);
+  line-height: 0.95;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #fff;
+  text-shadow:
+    0 4px 0 #e8a13a,
+    0 8px 0 rgba(0, 0, 0, 0.12),
+    0 12px 24px rgba(0, 60, 100, 0.35);
+}
+
+.tagline {
+  margin: 0;
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  font-size: clamp(16px, 2.6vw, 22px);
+  font-weight: 700;
+  color: #14425e;
+  line-height: 1.45;
+}
+
+#play-btn {
+  position: relative;
+  z-index: 2;
+  margin-top: 10px;
+  padding: 18px 64px;
+  font-family: inherit;
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #5b3a00;
+  background: linear-gradient(180deg, #ffd94d, #f5a623);
+  border: none;
+  border-radius: 999px;
+  box-shadow:
+    0 6px 0 #c47f12,
+    0 12px 24px rgba(0, 60, 100, 0.35);
+  cursor: pointer;
+}
+#play-btn:active {
+  transform: translateY(4px);
+  box-shadow:
+    0 2px 0 #c47f12,
+    0 6px 14px rgba(0, 60, 100, 0.35);
+}
+
+.phase-pill {
+  position: relative;
+  z-index: 2;
+  margin: 6px 0 0;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2c5a76;
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 999px;
+}
+
+.menu-sea {
+  height: 22%;
+  background: linear-gradient(180deg, #3fb6e8 0%, #1e8fd0 60%, #1778b5 100%);
+  position: relative;
+}
+.menu-sea::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0 26px, transparent 26px 60px);
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+}
+
+.credit {
+  position: absolute;
+  bottom: 8px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- 3D world ---------- */
+#world {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #8fd4f2;
+}
+
+#canvas-holder,
+#canvas-holder canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#back-btn {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  padding: 10px 18px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  color: #14425e;
+  background: rgba(255, 255, 255, 0.85);
+  border: none;
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 40, 70, 0.25);
+  cursor: pointer;
+}
+
+#world-note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #14425e;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 999px;
+  box-shadow: 0 3px 10px rgba(0, 40, 70, 0.2);
+  white-space: nowrap;
+  max-width: calc(100vw - 130px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#loading-pill {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  padding: 12px 22px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #14425e;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 40, 70, 0.3);
+}
+
+#rotate-hint {
+  display: none;
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(20, 66, 94, 0.75);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+@media (orientation: portrait) {
+  #rotate-hint {
+    display: block;
+  }
+  /* Drop the Phase 1 note below the Menu button so they never overlap. */
+  #world-note {
+    top: 62px;
+    font-size: 12px;
+  }
+}
+
+/* Short landscape screens (phones held sideways): compact the homepage
+   so the title, tagline, PLAY button and credit all fit. */
+@media (max-height: 520px) {
+  .menu-sky {
+    gap: 8px;
+    padding: 10px 16px;
+  }
+  .menu-sun {
+    width: 52px;
+    height: 52px;
+  }
+  .title {
+    font-size: clamp(34px, 8vh, 58px);
+  }
+  .tagline {
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  #play-btn {
+    margin-top: 2px;
+    padding: 12px 48px;
+    font-size: 20px;
+  }
+  .phase-pill {
+    font-size: 11px;
+    padding: 6px 12px;
+  }
+  .menu-sea {
+    height: 16%;
+  }
+}
