@@ -316,6 +316,24 @@ Credit shown in the game homepage: "3D models: Kenney (kenney.nl), CC0".
   as Phase 2's proven 3/3 win with only the island count changed, and
   1/7 is now proven live in the harness; the remaining 6 islands use
   the identical sink + dig path.
+- **Steer/spawn fix round (2026-12-05, live-probe defects, built +
+  probed, NOT yet pushed/deployed):** (1) the steer buttons used the
+  Unicode ◀/▶ glyphs, which render from an unpredictable fallback
+  font and were misread as ▶ ▶ — both buttons are now inline SVG
+  triangles (left points left, right points right) that render the
+  same on every device and can never flip; (2) the ship spawned
+  facing open sea (+z, heading 0), away from every island — spawn
+  heading is now computed toward Island 1's centre (atan2(dx, dz),
+  ≈ −2.68 rad); (3) steering did nothing at rest because the turn
+  factor was |speed|/4 — it now has a 0.35 floor, so the ship turns
+  ~18°/s while stopped and exactly as before once sailing. Probe
+  (844×390, headless): spawn heading −2.680 rad vs −2.678 toward
+  Island 1 (0.1° off); buttons read ◀ / ▶ in the chase view AND
+  after dragging the camera to the front (DOM polygon check +
+  screenshot pixel analysis); holding left steer while stopped turned
+  the ship 37.8° in 3 game-seconds with speed 0 and no movement;
+  sailing afterwards still works (speed 4.9). Zero console/page
+  errors, zero failed requests. Parent to push/deploy.
 - **Headless speed note:** SwiftShader renders the bigger Phase 3
   world at ~0.04× game time (each frame ~2.5s of wall time; ~200 model
   instances vs 43 in Phase 2). That is a headless software-renderer
