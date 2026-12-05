@@ -3,27 +3,29 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 // ---------------------------------------------------------------------------
 // Treasure King — Phase 1: homepage + 3D world only. NO gameplay.
-// The world is a diorama: ships bob, water moves, camera slowly orbits.
+// The world is a diorama: ships bob gently, water moves, the camera is DEAD
+// STILL unless the user drags (no auto-orbit — the islands never move).
+// No characters: there are no people anywhere in the world.
 // ---------------------------------------------------------------------------
 
 const PIRATE = `${import.meta.env.BASE_URL}assets/kenney/pirate`
-const BLOCKY = `${import.meta.env.BASE_URL}assets/kenney/blocky-characters`
 
 interface WindowFlags {
   __kenneyLoaded: string[]
   __kenneyFailed: string[]
   __fps: number
   __worldReady: boolean
+  __camPos: number[]
 }
 const W = window as unknown as WindowFlags
 W.__kenneyLoaded = []
 W.__kenneyFailed = []
 W.__fps = 0
 W.__worldReady = false
+W.__camPos = [0, 0, 0]
 
 // --- DOM ---------------------------------------------------------------
 const menuEl = document.getElementById('menu') as HTMLDivElement
-const worldEl = document.getElementById('world') as HTMLDivElement
 const playBtn = document.getElementById('play-btn') as HTMLButtonElement
 const backBtn = document.getElementById('back-btn') as HTMLButtonElement
 const loadingPill = document.getElementById('loading-pill') as HTMLDivElement
@@ -33,18 +35,19 @@ const holder = document.getElementById('canvas-holder') as HTMLDivElement
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
-let started = false
-let worldVisible = false
 
 let waterMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null
 let waterBase: Float32Array | null = null
-const bobbers: { obj: THREE.Group; phase: number; kind: 'ship' | 'person'; baseY: number; baseRotY: number }[] = []
+// Only floating ships bob — nothing on an island ever moves.
+const bobbers: { obj: THREE.Group; phase: number; baseY: number }[] = []
 const clouds: THREE.Group[] = []
 
-// Camera orbit (drag offsets on top of the slow auto-orbit)
-let dragAz = 0
+// Camera: dead still unless the user drags (drag offsets only, no orbit).
+// Default azimuth looks slightly off-axis so no ship sits dead-centre in
+// front of the camera; polar is a high ~45° view like the reference pic.
+let dragAz = 0.25
 let dragPolar = 0
-let camRadius = 52
+let camRadius = 42
 
 // --- Model manifest ------------------------------------------------------
 interface ModelSpec {
@@ -87,8 +90,6 @@ const MODELS: ModelSpec[] = [
   { file: `${PIRATE}/grass-patch.glb`, pos: [-20, 1.0, 5], rotY: 0, size: 3, mode: 'ground', color: 0x7cc46a },
   { file: `${PIRATE}/barrel.glb`, pos: [-24, 1.0, 6], rotY: 0, size: 1.2, mode: 'ground', color: 0x8a6b45 },
   { file: `${PIRATE}/crate.glb`, pos: [-22, 1.0, 7], rotY: 0.6, size: 1.4, mode: 'ground', color: 0xa0824f },
-  { file: `${BLOCKY}/character-a.glb`, pos: [-22, 1.0, 1.5], rotY: 2.2, size: 2.4, mode: 'ground', bob: true, color: 0xc0392b },
-  { file: `${BLOCKY}/character-c.glb`, pos: [-30, 1.0, 11], rotY: -0.6, size: 2.4, mode: 'ground', bob: true, color: 0x2980b9 },
 
   // --- Island B (right) — mound centre (30, -0.4, -16), R 13 ---
   { file: `${PIRATE}/tower-watch.glb`, pos: [30, 0.9, -21], rotY: 0.2, size: 7, mode: 'ground', color: 0x8a6b45 },
@@ -103,8 +104,6 @@ const MODELS: ModelSpec[] = [
   { file: `${PIRATE}/patch-grass-foliage.glb`, pos: [27, 0.95, -18], rotY: 0.3, size: 5, mode: 'ground', color: 0x7cc46a },
   { file: `${PIRATE}/barrel.glb`, pos: [39, 0.5, -9], rotY: 0, size: 1.2, mode: 'ground', color: 0x8a6b45 },
   { file: `${PIRATE}/crate-bottles.glb`, pos: [33, 0.9, -13], rotY: 0.9, size: 1.4, mode: 'ground', color: 0xa0824f },
-  { file: `${BLOCKY}/character-e.glb`, pos: [39, 0.6, -10], rotY: -1.4, size: 2.4, mode: 'ground', bob: true, color: 0x27ae60 },
-  { file: `${BLOCKY}/character-g.glb`, pos: [33, 0.9, -9], rotY: 2.8, size: 2.4, mode: 'ground', bob: true, color: 0x8e44ad },
 
   // --- Island C (back) — mound centre (-4, -0.4, -36), R 11 ---
   { file: `${PIRATE}/ship-wreck.glb`, pos: [-7, 0.9, -36], rotY: 0.8, size: 9, mode: 'ground', tilt: 0.18, color: 0x6b4a2f },
@@ -116,8 +115,6 @@ const MODELS: ModelSpec[] = [
   { file: `${PIRATE}/patch-sand-foliage.glb`, pos: [-4, 0.9, -36], rotY: 0.9, size: 8, mode: 'ground', color: 0xf2d49b },
   { file: `${PIRATE}/patch-grass.glb`, pos: [-8, 0.95, -33], rotY: 0.1, size: 5, mode: 'ground', color: 0x7cc46a },
   { file: `${PIRATE}/flag-pirate.glb`, pos: [0, 0.9, -38], rotY: 0, size: 3.5, mode: 'ground', color: 0x333333 },
-  { file: `${BLOCKY}/character-k.glb`, pos: [-2, 0.9, -33], rotY: -2.0, size: 2.4, mode: 'ground', bob: true, color: 0xe67e22 },
-  { file: `${BLOCKY}/character-m.glb`, pos: [-10, 0.9, -39], rotY: 0.7, size: 2.4, mode: 'ground', bob: true, color: 0x16a085 },
 ]
 
 // Island mounds: [centreX, centreZ, radius, topHeight]
@@ -159,6 +156,39 @@ function makePlaceholder(size: number, color: number): THREE.Mesh {
   return mesh
 }
 
+// Vivid bright-blue sky gradient used as the scene background (no fog —
+// fog washed the whole scene out and made everything look dull/blurry).
+function makeSkyTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 4
+  c.height = 512
+  const ctx = c.getContext('2d')!
+  const g = ctx.createLinearGradient(0, 0, 0, 512)
+  g.addColorStop(0, '#0e8ef5') // vivid blue, top
+  g.addColorStop(0.55, '#37b6f5') // bright sky blue
+  g.addColorStop(1, '#c4f0ff') // pale bright horizon
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 4, 512)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+// Wave height factor at a sea point: 0 right at an island's shore, 1 out in
+// open water. Keeps the waterline on the sand perfectly still, so the
+// islands look anchored and never appear to move.
+function waveDamp(x: number, z: number): number {
+  let f = 1
+  for (const [cx, cz, rad] of MOUNDS) {
+    const d = Math.hypot(x - cx, z - cz)
+    // Flat well past the waterline, so even the triangle tilt at the shore
+    // can't shimmer the shoreline in the render.
+    const m = THREE.MathUtils.smoothstep(d, rad + 4, rad + 22)
+    f = Math.min(f, m)
+  }
+  return f
+}
+
 // --- World build -----------------------------------------------------------
 function buildWorld(): void {
   const r = new THREE.WebGLRenderer({ antialias: true })
@@ -167,25 +197,29 @@ function buildWorld(): void {
   r.shadowMap.enabled = true
   r.shadowMap.type = THREE.PCFSoftShadowMap
   r.outputColorSpace = THREE.SRGBColorSpace
+  // Brighter, punchier colours: ACES tone mapping with a lifted exposure.
+  r.toneMapping = THREE.ACESFilmicToneMapping
+  r.toneMappingExposure = 1.25
   holder.appendChild(r.domElement)
   renderer = r
+  const maxAniso = r.capabilities.getMaxAnisotropy()
 
   const s = new THREE.Scene()
-  s.background = new THREE.Color(0x9fd8f2)
-  s.fog = new THREE.Fog(0xa8d8f0, 130, 340)
+  // NO fog — it washed everything out. Bright vivid sky gradient instead.
+  s.background = makeSkyTexture()
   scene = s
 
   camera = new THREE.PerspectiveCamera(
-    55,
+    50,
     holder.clientWidth / Math.max(holder.clientHeight, 1),
     0.1,
-    900,
+    3000,
   )
 
-  // Light — warm sun + soft sky fill
-  const hemi = new THREE.HemisphereLight(0xcfeeff, 0x9a8a68, 1.0)
+  // Light — strong warm sun + bright sky fill so nothing looks dull
+  const hemi = new THREE.HemisphereLight(0xe2f6ff, 0xffe9a8, 1.4)
   s.add(hemi)
-  const sun = new THREE.DirectionalLight(0xfff2cc, 2.0)
+  const sun = new THREE.DirectionalLight(0xfff3cf, 2.7)
   sun.position.set(70, 100, 40)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
@@ -197,11 +231,11 @@ function buildWorld(): void {
   sun.shadow.bias = -0.0005
   s.add(sun)
 
-  // Sea — big low-poly plane, animated in the loop
+  // Sea — big low-poly plane, animated in the loop. Saturated turquoise.
   const seaGeo = new THREE.PlaneGeometry(600, 600, 56, 56)
   seaGeo.rotateX(-Math.PI / 2)
   const seaMat = new THREE.MeshStandardMaterial({
-    color: 0x35a8dd,
+    color: 0x0fb8e8,
     flatShading: true,
     roughness: 0.55,
     metalness: 0,
@@ -212,9 +246,20 @@ function buildWorld(): void {
   waterMesh = sea
   waterBase = (seaGeo.attributes.position.array as Float32Array).slice()
 
+  // Outer sea: a huge flat turquoise plane under the wavy one, so the sea
+  // runs to the horizon now that there is no fog to hide the edge.
+  const outerGeo = new THREE.PlaneGeometry(2400, 2400)
+  outerGeo.rotateX(-Math.PI / 2)
+  const outerSea = new THREE.Mesh(
+    outerGeo,
+    new THREE.MeshStandardMaterial({ color: 0x0aa4d8, flatShading: true, roughness: 0.6 }),
+  )
+  outerSea.position.y = -0.25
+  s.add(outerSea)
+
   // Sand mounds (low-poly terrain under the Kenney props)
-  const sandMat = new THREE.MeshStandardMaterial({ color: 0xf2d49b, flatShading: true, roughness: 1 })
-  const sandDarkMat = new THREE.MeshStandardMaterial({ color: 0xe8c98d, flatShading: true, roughness: 1 })
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xffd98c, flatShading: true, roughness: 1 })
+  const sandDarkMat = new THREE.MeshStandardMaterial({ color: 0xf5c475, flatShading: true, roughness: 1 })
   for (const [cx, cz, rad, topH] of MOUNDS) {
     const geo = new THREE.SphereGeometry(rad, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)
     const mound = new THREE.Mesh(geo, sandMat)
@@ -277,12 +322,11 @@ function buildWorld(): void {
     group.add(placeholder)
     s.add(group)
     if (spec.bob) {
+      // Only floating ships bob — nothing on an island ever moves.
       bobbers.push({
         obj: group,
         phase: Math.random() * Math.PI * 2,
-        kind: spec.mode === 'float' ? 'ship' : 'person',
         baseY: spec.pos[1],
-        baseRotY: spec.rotY,
       })
     }
     loader.load(
@@ -295,6 +339,17 @@ function buildWorld(): void {
           if ((o as THREE.Mesh).isMesh) {
             o.castShadow = true
             o.receiveShadow = true
+            // Full anisotropy on every loaded texture — keeps sails, tower
+            // edges and palm leaves crisp instead of soft/blurry.
+            const mesh = o as THREE.Mesh
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+            for (const m of mats) {
+              const std = m as THREE.MeshStandardMaterial
+              if (std.map) {
+                std.map.anisotropy = maxAniso
+                std.map.needsUpdate = true
+              }
+            }
           }
         })
         group.remove(placeholder)
@@ -338,7 +393,7 @@ function buildWorld(): void {
   el.addEventListener('pointercancel', endDrag)
   el.addEventListener('wheel', (e) => {
     e.preventDefault()
-    camRadius = THREE.MathUtils.clamp(camRadius + e.deltaY * 0.03, 34, 85)
+    camRadius = THREE.MathUtils.clamp(camRadius + e.deltaY * 0.03, 26, 70)
   }, { passive: false })
 
   window.addEventListener('resize', () => {
@@ -354,32 +409,29 @@ function buildWorld(): void {
   let fpsTimer = 0
   const animate = () => {
     requestAnimationFrame(animate)
-    if (!worldVisible || !renderer || !scene || !camera) return
+    if (!renderer || !scene || !camera) return
     const dt = Math.min(clock.getDelta(), 0.1)
     const t = clock.elapsedTime
 
-    // Water waves
+    // Water waves — damped to flat right at the islands, so the waterline
+    // on the sand never moves and the islands look anchored.
     if (waterMesh && waterBase) {
       const pos = waterMesh.geometry.attributes.position
       for (let i = 0; i < pos.count; i++) {
         const bx = waterBase[i * 3]
         const bz = waterBase[i * 3 + 2]
-        pos.setY(i, Math.sin(bx * 0.08 + t * 0.9) * 0.28 + Math.sin(bz * 0.06 + t * 0.65) * 0.22)
+        const damp = waveDamp(bx, bz)
+        pos.setY(i, (Math.sin(bx * 0.08 + t * 0.9) * 0.16 + Math.sin(bz * 0.06 + t * 0.65) * 0.12) * damp)
       }
       pos.needsUpdate = true
       waterMesh.geometry.computeVertexNormals()
     }
 
-    // Ships rock gently; pirates bob and sway in place
+    // Ships rock gently on the water. Nothing else moves.
     for (const b of bobbers) {
-      if (b.kind === 'ship') {
-        b.obj.rotation.z = Math.sin(t * 0.7 + b.phase) * 0.02
-        b.obj.rotation.x = Math.sin(t * 0.55 + b.phase) * 0.012
-        b.obj.position.y = b.baseY + Math.sin(t * 0.9 + b.phase) * 0.12
-      } else {
-        b.obj.position.y = b.baseY + Math.sin(t * 1.3 + b.phase) * 0.06
-        b.obj.rotation.y = b.baseRotY + Math.sin(t * 0.8 + b.phase) * 0.15
-      }
+      b.obj.rotation.z = Math.sin(t * 0.7 + b.phase) * 0.02
+      b.obj.rotation.x = Math.sin(t * 0.55 + b.phase) * 0.012
+      b.obj.position.y = b.baseY + Math.sin(t * 0.9 + b.phase) * 0.12
     }
 
     // Clouds drift
@@ -388,16 +440,21 @@ function buildWorld(): void {
       if (clouds[i].position.x > 110) clouds[i].position.x = -110
     }
 
-    // Slow auto-orbit camera
-    const az = t * 0.018 + dragAz
-    const polar = 1.08 + dragPolar
+    // Camera is DEAD STILL unless the user drags — no auto-orbit. The
+    // islands never drift across the screen.
+    const az = dragAz
+    const polar = 0.98 + dragPolar
     const target = new THREE.Vector3(-4, 1, -4)
+    // In portrait the view is narrow, so pull the camera further back.
+    const aspect = holder.clientWidth / Math.max(holder.clientHeight, 1)
+    const viewRadius = camRadius * (aspect < 1 ? 1.7 : 1)
     camera.position.set(
-      target.x + camRadius * Math.sin(polar) * Math.sin(az),
-      target.y + camRadius * Math.cos(polar),
-      target.z + camRadius * Math.sin(polar) * Math.cos(az),
+      target.x + viewRadius * Math.sin(polar) * Math.sin(az),
+      target.y + viewRadius * Math.cos(polar),
+      target.z + viewRadius * Math.sin(polar) * Math.cos(az),
     )
     camera.lookAt(target)
+    W.__camPos = [camera.position.x, camera.position.y, camera.position.z]
 
     renderer.render(scene, camera)
 
@@ -414,18 +471,20 @@ function buildWorld(): void {
 }
 
 // --- Menu / world switching ------------------------------------------------
+// The world is built on page load and sits behind the homepage, so the
+// menu shows the real live game world, not a fake gradient. PLAY just
+// hides the menu; Menu just brings it back. The camera is still.
+// While the menu is up, the world's own UI (back button, note, hint,
+// loading pill) stays hidden so it doesn't show through the menu.
+document.body.classList.add('menu-open')
 playBtn.addEventListener('click', () => {
   menuEl.style.display = 'none'
-  worldEl.hidden = false
-  worldVisible = true
-  if (!started) {
-    started = true
-    buildWorld()
-  }
+  document.body.classList.remove('menu-open')
 })
 
 backBtn.addEventListener('click', () => {
-  worldEl.hidden = true
   menuEl.style.display = 'flex'
-  worldVisible = false
+  document.body.classList.add('menu-open')
 })
+
+buildWorld()

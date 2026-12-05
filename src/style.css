@@ -7,96 +7,70 @@ body {
   height: 100%;
   overflow: hidden;
   font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif;
-  background: #8fd4f2;
+  background: #12b5e5;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* ---------- Homepage ---------- */
+/* ---------- Homepage: overlay on top of the live 3D world ---------- */
+/* No fake gradient sky, no CSS sun/clouds — the real game world is the
+   backdrop. The scrim only darkens the edges so the text reads. */
 #menu {
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
-  z-index: 10;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
 }
 
-.menu-sky {
-  flex: 1;
+.menu-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 42, 74, 0.42) 0%,
+    rgba(6, 42, 74, 0) 28%,
+    rgba(6, 42, 74, 0) 62%,
+    rgba(6, 42, 74, 0.38) 100%
+  );
+}
+
+.menu-content {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 14px;
   padding: 24px 16px;
-  background: linear-gradient(180deg, #7ecbf2 0%, #a5dcf5 55%, #c9ecfa 100%);
-  overflow: hidden;
+  text-align: center;
 }
-
-.menu-sun {
-  position: absolute;
-  top: 8%;
-  right: 12%;
-  width: 74px;
-  height: 74px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 40% 40%, #fff8d0, #ffd94d 70%);
-  box-shadow: 0 0 40px 12px rgba(255, 220, 90, 0.55);
-}
-
-.menu-cloud {
-  position: absolute;
-  background: #fff;
-  border-radius: 999px;
-  opacity: 0.9;
-}
-.menu-cloud::before,
-.menu-cloud::after {
-  content: "";
-  position: absolute;
-  background: #fff;
-  border-radius: 50%;
-}
-.menu-cloud.c1 { width: 110px; height: 30px; top: 14%; left: 8%; }
-.menu-cloud.c1::before { width: 46px; height: 46px; top: -22px; left: 18px; }
-.menu-cloud.c1::after { width: 32px; height: 32px; top: -14px; right: 16px; }
-.menu-cloud.c2 { width: 80px; height: 24px; top: 30%; right: 6%; }
-.menu-cloud.c2::before { width: 34px; height: 34px; top: -16px; left: 12px; }
-.menu-cloud.c2::after { width: 24px; height: 24px; top: -10px; right: 12px; }
-.menu-cloud.c3 { width: 130px; height: 34px; top: 58%; left: 4%; opacity: 0.75; }
-.menu-cloud.c3::before { width: 52px; height: 52px; top: -24px; left: 24px; }
-.menu-cloud.c3::after { width: 36px; height: 36px; top: -16px; right: 20px; }
 
 .title {
   margin: 0;
-  position: relative;
-  z-index: 2;
-  text-align: center;
   font-size: clamp(52px, 11vw, 96px);
   line-height: 0.95;
   font-weight: 900;
   letter-spacing: 2px;
-  color: #fff;
+  color: #ffd94d;
   text-shadow:
-    0 4px 0 #e8a13a,
-    0 8px 0 rgba(0, 0, 0, 0.12),
-    0 12px 24px rgba(0, 60, 100, 0.35);
+    2px 0 0 #0b3d66, -2px 0 0 #0b3d66, 0 2px 0 #0b3d66, 0 -2px 0 #0b3d66,
+    2px 2px 0 #0b3d66, -2px 2px 0 #0b3d66, 2px -2px 0 #0b3d66, -2px -2px 0 #0b3d66,
+    0 6px 0 #b97d0e,
+    0 12px 24px rgba(0, 30, 60, 0.55);
 }
 
 .tagline {
   margin: 0;
-  position: relative;
-  z-index: 2;
-  text-align: center;
   font-size: clamp(16px, 2.6vw, 22px);
   font-weight: 700;
-  color: #14425e;
+  color: #fff;
   line-height: 1.45;
+  text-shadow: 0 2px 10px rgba(0, 40, 70, 0.9), 0 1px 0 rgba(0, 40, 70, 0.9);
 }
 
 #play-btn {
-  position: relative;
-  z-index: 2;
   margin-top: 10px;
   padding: 18px 64px;
   font-family: inherit;
@@ -120,31 +94,13 @@ body {
 }
 
 .phase-pill {
-  position: relative;
-  z-index: 2;
   margin: 6px 0 0;
   padding: 8px 16px;
   font-size: 13px;
   font-weight: 700;
-  color: #2c5a76;
-  background: rgba(255, 255, 255, 0.75);
+  color: #fff;
+  background: rgba(11, 61, 102, 0.65);
   border-radius: 999px;
-}
-
-.menu-sea {
-  height: 22%;
-  background: linear-gradient(180deg, #3fb6e8 0%, #1e8fd0 60%, #1778b5 100%);
-  position: relative;
-}
-.menu-sea::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 10px;
-  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0 26px, transparent 26px 60px);
-  border-radius: 0 0 50% 50% / 0 0 100% 100%;
 }
 
 .credit {
@@ -152,6 +108,7 @@ body {
   bottom: 8px;
   left: 0;
   right: 0;
+  z-index: 2;
   margin: 0;
   text-align: center;
   font-size: 12px;
@@ -159,12 +116,21 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
+/* While the menu is up, the world's own UI stays hidden — otherwise the
+   back button and note would show through the menu overlay. */
+body.menu-open #back-btn,
+body.menu-open #world-note,
+body.menu-open #rotate-hint,
+body.menu-open #loading-pill {
+  display: none;
+}
+
 /* ---------- 3D world ---------- */
 #world {
   position: fixed;
   inset: 0;
-  z-index: 20;
-  background: #8fd4f2;
+  z-index: 10;
+  background: #12b5e5;
 }
 
 #canvas-holder,
@@ -258,13 +224,9 @@ body {
 /* Short landscape screens (phones held sideways): compact the homepage
    so the title, tagline, PLAY button and credit all fit. */
 @media (max-height: 520px) {
-  .menu-sky {
+  .menu-content {
     gap: 8px;
     padding: 10px 16px;
-  }
-  .menu-sun {
-    width: 52px;
-    height: 52px;
   }
   .title {
     font-size: clamp(34px, 8vh, 58px);
@@ -281,8 +243,5 @@ body {
   .phase-pill {
     font-size: 11px;
     padding: 6px 12px;
-  }
-  .menu-sea {
-    height: 16%;
   }
 }
