@@ -182,3 +182,19 @@ Credit shown in the game homepage: "3D models: Kenney (kenney.nl), CC0".
   probe (844×390, zero errors, 43/43 models): at normal play zoom the
   player's mast flies a big gold flag next to the enemy's big red flag —
   clearly different at a glance.
+- **Spawn + grace fix (2026-12-05, small fix, NOT yet pushed/deployed):**
+  the live probe found the red-flag enemy spawned ~8 units from the
+  player, so the two ships overlapped and the player was shot at
+  point-blank range (hull 100→19 before doing anything). Fix: Island 1's
+  guard now starts on the FAR side of Island A from the player
+  (startAngle 0.6→4.1), ~50 units away; blue 36, purple 77 — no enemy
+  spawns within 25 units of the player. Plus a 5s grace period after PLAY:
+  no enemy fires for the first 5 game-seconds, and the 2.5s first-shot
+  delay starts fresh after grace (playTime is exposed in the probe state).
+  Verified in the headless probe (844×390, zero errors, 43/43 models):
+  spawn distances red 50.4 / blue 36.0 / purple 77.4; hull stayed 100
+  through playTime 11.7 while sitting in range of the red enemy, first
+  damage was one 9-dmg hit (hull 91) at playTime 11.9 — slow, not
+  instant. Screenshots show the gold-flag player ship and the red-flag
+  enemy clearly separate in the same frame. No other balance or gameplay
+  changes.
