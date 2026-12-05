@@ -358,6 +358,9 @@ body.mode-foot #attack-btn {
 #steer-r {
   width: 68px;
   height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 28px;
   font-weight: 900;
   color: #fff;

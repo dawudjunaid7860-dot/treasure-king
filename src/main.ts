@@ -226,11 +226,15 @@ const MOUNDS: [number, number, number, number][] = ISLAND_DEFS.map(
 
 const HOME = ISLAND_DEFS[7]
 const PLAYER_SPAWN: [number, number] = [0, 140] // home dock, south shore —
-// 15 units clear of the home island's collider ring, facing OPEN SEA (+z)
-// so holding SAIL at spawn actually moves the ship instead of pushing it
-// straight into the island (spawn at z=132 faced the island and the ship
-// could only move 2 units forward before the collider stopped it).
-const PLAYER_SPAWN_HEADING = 0 // face open sea (+z), away from home island
+// 15 units clear of the home island's collider ring. The ship spawns
+// FACING Island 1 (the first objective): heading is atan2(dx, dz) because
+// the ship moves along (sin h, cos h), so this points the bow at Island 1's
+// centre (-90, -40) instead of out to open sea (+z), where a new player's
+// first sail took them away from everything.
+const PLAYER_SPAWN_HEADING = Math.atan2(
+  ISLAND_DEFS[0].centre[0] - PLAYER_SPAWN[0],
+  ISLAND_DEFS[0].centre[1] - PLAYER_SPAWN[1],
+) // ≈ -2.68 rad, toward Island 1
 
 // --- Game state ----------------------------------------------------------
 type Phase = 'menu' | 'playing' | 'won' | 'lost'
@@ -2032,8 +2036,10 @@ function updatePlayer(dt: number, t: number): void {
     g.rotation.x = Math.sin(t * 0.55 + player.phase) * 0.012
     return
   }
-  // Steering — needs a little speed to bite, like a real ship.
-  const turnFactor = THREE.MathUtils.clamp(Math.abs(player.speed) / 4, 0, 1)
+  // Steering — bites harder with speed, like a real ship, but never zero:
+  // at rest the ship still turns slowly (0.35 × 0.9 rad/s ≈ 18°/s) so
+  // holding steer while stopped gives visible feedback instead of nothing.
+  const turnFactor = Math.max(0.35, THREE.MathUtils.clamp(Math.abs(player.speed) / 4, 0, 1))
   if (input.left) player.heading += PLAYER_TURN * turnFactor * dt
   if (input.right) player.heading -= PLAYER_TURN * turnFactor * dt
   // Sail / reverse / drag
