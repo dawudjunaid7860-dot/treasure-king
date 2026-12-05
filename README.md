@@ -4,10 +4,33 @@ Open-world pirate game. Sail a bright low-poly sea, sink enemy ships with
 cannons, dig up treasure, spend gold on crew and ship upgrades, and take over
 every island until you are Pirate King.
 
-**Phase 1 (this build): homepage + the 3D world only. No gameplay yet.**
-Tap PLAY and look around the world — ships bob gently, water moves, the
-camera stays dead still, drag to look. No characters, no people anywhere.
-Phase 2 adds the gameplay, only after Dawud confirms Phase 1.
+**Phase 2 (this build): the full gameplay loop is in.**
+Tap PLAY and sail the black-sail pirate ship: steer with ◀ ▶ (or A/D),
+hold SAIL (or W) to move, FIRE cannons (or Space) at the enemy ships,
+dig up treasure (E or the DIG button), spend gold on upgrades, and take
+over all 3 islands to become Pirate King. No characters, no people
+anywhere. No timer — chill pace.
+
+- **Green ghost ship: removed** (Dawud's order 2026-12-05). The 3 enemy
+  ships are other pirate ships, each with a different flag colour so you
+  can tell them apart: red guards Island 1, blue guards Island 2,
+  purple guards Island 3. Each patrols its island and shoots back —
+  slowly and fairly, never an instant sink.
+- **Sailing:** speed builds while SAIL is held, ship turns with steer.
+  Island shores and the edge of the sea block the ship (simple circle
+  colliders, no physics engine). The camera follows behind your ship;
+  drag to look around and it settles back.
+- **Cannons:** FIRE shoots at the nearest enemy in range (3 hits to sink
+  one). Enemy ships shoot back only when you are close, first shot after
+  a few seconds, one shot every ~3.5s, 9 damage a hit. Your hull is 100.
+- **Digging:** when an island's guard ship is sunk, sail to its shore
+  and a DIG button appears at the gold X mark — +100 gold, chest dug.
+- **Upgrades:** tap 🛒 UPGRADES (game pauses): Faster Ship, Stronger
+  Cannons, More Hull — each up to Lv 3, prices 50 / 100 / 200 gold.
+- **Takeover + win:** sink an island's guard AND dig its treasure and
+  the island is yours — a gold flag is planted on it. 3/3 islands =
+  🏆 PIRATE KING! win screen with your gold total. Hull hits 0 = 💥 SUNK!
+  retry screen. PLAY AGAIN / RETRY restarts the run.
 
 **Phase 1 fixes (2026-12-05, Dawud's verdict on the first live build):**
 characters removed, islands/camera dead steady, fog removed, camera closer,
@@ -25,19 +48,23 @@ npm run preview # serves dist/ on http://localhost:4173
 ## Stack
 
 - Vite 5 + TypeScript + three (GLTFLoader)
-- No physics in Phase 1 (nothing moves but the sea, the ships and the clouds;
-  the camera never moves unless the user drags it)
+- No physics engine — plain-math movement, circle colliders for islands,
+  patrol orbits and cannonball hit checks. The camera follows the player's
+  ship; islands never move; the sea, ships and clouds are the only motion.
 
 ## Assets — all free, CC0, real Kenney GLBs
 
 Downloaded from kenney.nl (signed download links from the asset pages):
 
 - **Kenney Pirate Kit** — https://kenney.nl/assets/pirate-kit — 70 assets, CC0.
-  Ships (`ship-pirate-large`, `ship-large`, `ship-ghost`, `ship-pirate-small`,
+  Ships (`ship-pirate-large` = your ship, `ship-medium` = red-flag enemy,
+  `ship-pirate-small` = blue-flag enemy, `ship-large` = purple-flag enemy,
   `ship-wreck`, `boat-row-small`), towers (`tower-complete-large` with the
   blue roof, `tower-complete-small`, `tower-watch`), palms, rocks, sand/grass
   patches, chest, cannons, barrels, crates, flags, dock platform, hut.
   All models share one texture atlas: `Textures/colormap.png`.
+  **The green ghost ship (`ship-ghost.glb`) is NOT loaded anymore**
+  (removed in Phase 2 at Dawud's order) — it makes zero requests.
 - **No characters:** the Pirate Kit has no character models, and the
   Kenney Blocky Characters pack that was used for the first build was
   **removed entirely at Dawud's order (2026-12-05)** — the 6 character
@@ -102,3 +129,42 @@ Credit shown in the game homepage: "3D models: Kenney (kenney.nl), CC0".
   (default view re-aimed to a high ~45° angle); a faint shoreline shimmer
   from wave triangles near the islands (wave damping widened, amplitude
   lowered).
+
+## Phase 2 verification (2026-12-05, headless Chromium probe — harness-checked, not phone-verified)
+
+- `npm run build` passes, zero TS errors. dist 2.8 MB (JS 595 kB, + Kenney GLBs/textures).
+- Landscape 844×390 and portrait 390×844: zero console/page errors,
+  zero failed requests, 43 Kenney model loads, 0 fallbacks, **0 requests
+  for `ship-ghost.glb` and 0 for blocky-characters** (ghost ship gone, no
+  characters). Headless fps 12 (SwiftShader — a headless number, not a
+  phone number). Real-phone fps/feel is for Dawud to confirm.
+- **Full loop played end-to-end by the probe bot (scripted, teleports
+  used to travel):** PLAY → sail → sink red-flag enemy (16 shots, hull
+  100→91) → DIG (+100 gold, islands 1/3) → buy Faster Ship in the shop
+  (gold 100→50) → sink blue-flag enemy → DIG (islands 2/3) → sink
+  purple-flag enemy → DIG (islands 3/3) → **🏆 PIRATE KING! win screen**
+  (250 gold, PLAY AGAIN works) → RETRY resets the run (hull 100, gold 0,
+  islands 0/3) → forced hull 0 → **💥 SUNK! lose screen**. Screenshots
+  confirm the win screen, the DIG button, the shop and the bright world.
+- **Movement verified in a second focused probe:** keyboard SAIL reaches
+  max speed 9.6 (~10), steering turns the ship (heading −2.53 → −1.99),
+  reverse reaches −3.4, touch-and-hold SAIL works (speed 5.6+), touch
+  FIRE drops an enemy 3 → 2 hp. Screenshot confirms the ship sails
+  bow-first (stern to camera, bow pointing away). Note: headless
+  SwiftShader runs at only ~2–4 real fps, so wall-clock timings in the
+  probe are slow — game-time logic is correct; on a real phone it will
+  feel much faster.
+- **Balance (as built):** player hull 100, enemy balls 9 damage, enemy
+  fire interval 3.5s with a 2.5s first-shot delay, only in range (40).
+  Across the full 3-island scripted run the player took 27 damage total
+  (9 per island fight) — never close to sinking. Enemy hp 3 (2 hits at
+  cannon Lv 3). Dig +100 gold, upgrade prices 50 / 100 / 200.
+- **Collider verified:** sailing straight at island A stops the ship at
+  29.4 units from the centre (limit is radius + 5 = 22) — the ship never
+  passes through an island.
+- **Bug fixed during probing:** the DIG button stayed visible behind the
+  win/lose overlay and the shop panel — now hidden when an end screen or
+  the shop opens.
+- Still NOT verified: real-phone touch feel, fps and fun — only Dawud's
+  iPhone can confirm those. The bigger map (~1000x, more islands) is
+  still a later phase, NOT built.

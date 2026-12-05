@@ -12,9 +12,69 @@
     <div id="world">
       <div id="canvas-holder"></div>
       <button id="back-btn" type="button">‹ Menu</button>
-      <div id="world-note">Phase 1 — the world is here, gameplay comes next</div>
       <div id="loading-pill">Loading the world…</div>
       <div id="rotate-hint">📱 Rotate your phone for the best view</div>
+
+      <!-- HUD -->
+      <div id="hud">
+        <div id="objective">Sink the red-flag ship guarding Island 1!</div>
+        <div id="hud-right">
+          <span class="hud-pill" id="hud-gold-pill">🪙 <span id="hud-gold">0</span></span>
+          <span class="hud-pill" id="hud-islands-pill">🏴 <span id="hud-islands">0/3</span></span>
+          <button id="shop-btn" type="button">🛒 UPGRADES</button>
+        </div>
+        <div id="hull-wrap">
+          <span id="hull-heart">❤️</span>
+          <div id="hull-bar"><div id="hull-fill"></div></div>
+          <span id="hull-text">100</span>
+        </div>
+      </div>
+
+      <!-- Touch controls -->
+      <div id="controls">
+        <div id="steer">
+          <button id="steer-l" type="button" aria-label="Steer left">◀</button>
+          <button id="steer-r" type="button" aria-label="Steer right">▶</button>
+        </div>
+        <button id="dig-btn" type="button">⛏ DIG (+100)</button>
+        <div id="sail-fire">
+          <button id="fire-btn" type="button" aria-label="Fire cannons">💣 FIRE</button>
+          <button id="sail-btn" type="button" aria-label="Hold to sail">⛵ SAIL</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upgrade shop (pauses the game while open) -->
+    <div id="shop-panel" class="hidden">
+      <div class="shop-card">
+        <h2>⚓ Ship Upgrades</h2>
+        <p class="shop-gold">Your gold: 🪙 <span id="shop-gold">0</span></p>
+        <div class="shop-row" id="shop-speed">
+          <div class="shop-info"><strong>⚡ Faster Ship</strong><span>+2 sail speed per level</span></div>
+          <span class="shop-lvl">Lv 0/3</span>
+          <button class="shop-buy" type="button" data-key="speed">🪙 50</button>
+        </div>
+        <div class="shop-row" id="shop-cannon">
+          <div class="shop-info"><strong>💣 Stronger Cannons</strong><span>Faster fire, Lv 3 hits double</span></div>
+          <span class="shop-lvl">Lv 0/3</span>
+          <button class="shop-buy" type="button" data-key="cannon">🪙 50</button>
+        </div>
+        <div class="shop-row" id="shop-hull">
+          <div class="shop-info"><strong>🛡️ More Hull</strong><span>+50 max hull + full repair</span></div>
+          <span class="shop-lvl">Lv 0/3</span>
+          <button class="shop-buy" type="button" data-key="hull">🪙 50</button>
+        </div>
+        <button id="shop-close" type="button">✓ DONE</button>
+      </div>
+    </div>
+
+    <!-- Win / lose -->
+    <div id="end-overlay" class="hidden">
+      <div class="end-card">
+        <h2 id="end-title">🏆 PIRATE KING!</h2>
+        <p id="end-sub"></p>
+        <button id="end-btn" type="button">▶ PLAY AGAIN</button>
+      </div>
     </div>
 
     <!-- Homepage: overlay on top of the live 3D world -->
@@ -22,9 +82,9 @@
       <div class="menu-scrim"></div>
       <div class="menu-content">
         <h1 class="title">TREASURE<br />KING</h1>
-        <p class="tagline">Sail the bright blue sea. Dig up treasure.<br />Take every island.</p>
+        <p class="tagline">Sail the bright blue sea. Sink the rival ships.<br />Dig up treasure. Take every island.</p>
         <button id="play-btn" type="button">▶&nbsp; PLAY</button>
-        <p class="phase-pill">Phase 1 preview — the world is here, gameplay comes next</p>
+        <p class="phase-pill">Sail, fight, dig, rule — no timer, just fun</p>
       </div>
       <p class="credit">3D models: Kenney (kenney.nl), CC0</p>
     </div>
