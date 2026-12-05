@@ -8,29 +8,25 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <!-- Homepage -->
-    <div id="menu">
-      <div class="menu-sky">
-        <div class="menu-sun"></div>
-        <div class="menu-cloud c1"></div>
-        <div class="menu-cloud c2"></div>
-        <div class="menu-cloud c3"></div>
-        <h1 class="title">TREASURE<br />KING</h1>
-        <p class="tagline">Sail the bright blue sea. Dig up treasure.<br />Take every island.</p>
-        <button id="play-btn" type="button">▶&nbsp; PLAY</button>
-        <p class="phase-pill">Phase 1 preview — the world is here, gameplay comes next</p>
-      </div>
-      <div class="menu-sea"></div>
-      <p class="credit">3D models: Kenney (kenney.nl), CC0</p>
-    </div>
-
-    <!-- 3D world -->
-    <div id="world" hidden>
+    <!-- 3D world: always rendered, sits behind the homepage -->
+    <div id="world">
       <div id="canvas-holder"></div>
       <button id="back-btn" type="button">‹ Menu</button>
       <div id="world-note">Phase 1 — the world is here, gameplay comes next</div>
       <div id="loading-pill">Loading the world…</div>
       <div id="rotate-hint">📱 Rotate your phone for the best view</div>
+    </div>
+
+    <!-- Homepage: overlay on top of the live 3D world -->
+    <div id="menu">
+      <div class="menu-scrim"></div>
+      <div class="menu-content">
+        <h1 class="title">TREASURE<br />KING</h1>
+        <p class="tagline">Sail the bright blue sea. Dig up treasure.<br />Take every island.</p>
+        <button id="play-btn" type="button">▶&nbsp; PLAY</button>
+        <p class="phase-pill">Phase 1 preview — the world is here, gameplay comes next</p>
+      </div>
+      <p class="credit">3D models: Kenney (kenney.nl), CC0</p>
     </div>
 
     <script type="module" src="/src/main.ts"></script>
