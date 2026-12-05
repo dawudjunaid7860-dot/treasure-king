@@ -24,6 +24,7 @@ const ENEMY_HP = 3
 const ENEMY_FIRE_RANGE = 40
 const ENEMY_FIRE_INTERVAL = 3.5
 const ENEMY_FIRE_FIRST_DELAY = 2.5
+const ENEMY_FIRE_GRACE = 5 // seconds after PLAY before any enemy may fire
 const ENEMY_BALL_DAMAGE = 9
 const ENEMY_BALL_SPEED = 30
 const DIG_GOLD = 100
@@ -47,6 +48,7 @@ interface WindowFlags {
     enemies: { hp: number; sunk: boolean; pos: [number, number] }[]
     digAvailable: boolean
     heading: number
+    playTime: number
   }
   __setHull: (n: number) => void
   __teleport: (x: number, z: number) => void
@@ -68,6 +70,7 @@ W.__state = {
   enemies: [],
   digAvailable: false,
   heading: 0,
+  playTime: 0,
 }
 
 // --- DOM ---------------------------------------------------------------
@@ -184,6 +187,7 @@ const MOUNDS: [number, number, number, number][] = [
 type Phase = 'menu' | 'playing' | 'won' | 'lost'
 let phase: Phase = 'menu'
 let paused = false
+let playTime = 0 // seconds since the current run started (PLAY / retry)
 let gold = 0
 let hull = PLAYER_MAX_HULL
 let maxHull = PLAYER_MAX_HULL
@@ -199,8 +203,14 @@ interface EnemySpec {
   startAngle: number
 }
 
+// startAngle is measured from the island centre. The player spawns at
+// (-12, 24), which from Island A's centre (-26, 4) is angle ~0.96 rad —
+// so Island 1's guard starts on the FAR side (0.96 + PI ≈ 4.1 rad),
+// ~50 units from the player, never overlapping it at spawn. The other two
+// guards already spawn 36+ units from the player; no enemy may start
+// within 25 units of the player spawn.
 const ENEMY_SPECS: EnemySpec[] = [
-  { island: 0, file: `${PIRATE}/ship-medium.glb`, size: 15, flagColor: 0xe23b3b, flagName: 'red', patrolR: 26, startAngle: 0.6 },
+  { island: 0, file: `${PIRATE}/ship-medium.glb`, size: 15, flagColor: 0xe23b3b, flagName: 'red', patrolR: 26, startAngle: 4.1 },
   { island: 1, file: `${PIRATE}/ship-pirate-small.glb`, size: 9, flagColor: 0x2f6df6, flagName: 'blue', patrolR: 22, startAngle: 2.4 },
   { island: 2, file: `${PIRATE}/ship-large.glb`, size: 15, flagColor: 0x9b30d9, flagName: 'purple', patrolR: 20, startAngle: 4.2 },
 ]
@@ -1023,6 +1033,7 @@ function resetRun(): void {
   player.speed = 0
   player.fireTimer = 0
   player.sinkT = 0
+  playTime = 0
   if (player.group) {
     player.group.position.set(player.x, 0, player.z)
     player.group.rotation.set(0, player.heading, 0)
@@ -1182,9 +1193,11 @@ function updateEnemies(dt: number, t: number): void {
     g.rotation.y = -e.angle
     g.rotation.z = Math.sin(t * 0.7 + e.phase) * 0.02
     g.rotation.x = Math.sin(t * 0.55 + e.phase) * 0.012
-    // Shoot back at the player — slowly and fairly.
+    // Shoot back at the player — slowly and fairly. No firing during the
+    // 5s grace period after PLAY, and the in-range timer only counts once
+    // grace is over, so the 2.5s first-shot delay starts fresh after it.
     const distP = Math.hypot(player.x - x, player.z - z)
-    if (phase === 'playing' && distP < ENEMY_FIRE_RANGE) {
+    if (phase === 'playing' && playTime > ENEMY_FIRE_GRACE && distP < ENEMY_FIRE_RANGE) {
       e.inRangeTimer += dt
       e.fireTimer -= dt
       if (e.inRangeTimer > ENEMY_FIRE_FIRST_DELAY && e.fireTimer <= 0) {
@@ -1421,6 +1434,7 @@ function startLoop(): void {
     }
 
     if (playing) {
+      playTime += dt
       updatePlayer(dt, t)
       updateEnemies(dt, t)
       updateBalls(dt)
@@ -1484,6 +1498,7 @@ function startLoop(): void {
     })),
       digAvailable: nearestDigIsland() !== null,
       heading: Math.round(player.heading * 100) / 100,
+      playTime: Math.round(playTime * 10) / 10,
     }
 
     // FPS meter (exposed for the probe; not shown in the UI)
@@ -1508,6 +1523,7 @@ playBtn.addEventListener('click', () => {
   document.body.classList.remove('menu-open')
   if (phase === 'menu') {
     phase = 'playing'
+    playTime = 0
     dragAz = 0
     dragPolar = 0
     updateHUD()
