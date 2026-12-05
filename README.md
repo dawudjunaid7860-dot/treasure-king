@@ -1,21 +1,67 @@
 # Treasure King
 
 Open-world pirate game. Sail a bright low-poly sea, sink enemy ships with
-cannons, dig up treasure, spend gold on crew and ship upgrades, and take over
-every island until you are Pirate King.
+cannons, get off the ship and find treasure on foot, spend gold on crew
+and ship upgrades, take over every island, and go home to sleep in your
+castle — until you are Pirate King.
 
-**Phase 2 (this build): the full gameplay loop is in.**
-Tap PLAY and sail the black-sail pirate ship: steer with ◀ ▶ (or A/D),
-hold SAIL (or W) to move, FIRE cannons (or Space) at the enemy ships,
-dig up treasure (E or the DIG button), spend gold on upgrades, and take
-over all 3 islands to become Pirate King. No characters, no people
-anywhere. No timer — chill pace.
+**Phase 3 (this build): the big world is in.** 8 islands (1 home base +
+7 treasure islands), islands way bigger, on-foot play with Kenney Mini
+Characters, a day → sunset → night cycle, and a giant castle home base.
+Tap PLAY at the home dock and sail out: steer with ◀ ▶ (or A/D), hold
+SAIL (or W) to move, FIRE cannons (or Space) at the enemy ships, GET OFF
+at an island shore to walk around (virtual joystick or WASD), COLLECT
+chests and DIG buried X marks for gold, ATTACK the enemy pirates on foot
+(or Space), BOARD your ship to sail on, and at night sail home, walk into
+your castle, find the bedroom and SLEEP to start a new day. Take over all
+7 treasure islands to become Pirate King. No timer — chill pace, except
+night pushes you home.
 
-- **Green ghost ship: removed** (Dawud's order 2026-12-05). The 3 enemy
+- **Green ghost ship: removed** (Dawud's order 2026-12-05). The 7 enemy
   ships are other pirate ships, each with a different flag colour so you
-  can tell them apart: red guards Island 1, blue guards Island 2,
-  purple guards Island 3. Each patrols its island and shoots back —
-  slowly and fairly, never an instant sink.
+  can tell them apart: red, blue and purple guard the first 3 islands
+  (Phase 2), green, orange, pink and white guard the 4 new islands.
+  Each patrols its island and shoots back — slowly and fairly, never an
+  instant sink.
+- **Bigger map, bigger islands (Phase 3):** world bound radius 320
+  (was 110); island radii 36–42, home base 55 (was 11–17); ships scaled
+  ~0.85x so they read small against the land; sailing max speed 12
+  (was 10). A minimap (top-left) shows the islands as dots, your ship
+  as a gold dot, home base marked H, enemy ships as red dots.
+- **On foot (Phase 3):** GET OFF appears when your ship is near an
+  island shore — your character (Kenney Mini Character, Male A) walks
+  on the island with a touch joystick (bottom-left) or WASD/arrows;
+  the camera follows close and steep so he reads big. 4 loot spots per
+  treasure island (buried X marks you DIG on foot, open chests you
+  COLLECT) worth 25–100 gold, plus 1 chest on the home island (+50).
+  BOARD near your ship gets you back on. Walking stays on land (circle
+  clamp) and out of castle walls.
+- **On-foot enemies (Phase 3):** 2 enemy pirates per treasure island
+  (Mini Characters, different colours) patrol and chase you when close
+  (slower than you, so you can outrun them); touch does 10 damage with
+  a 1s cooldown. ATTACK (or Space) swings your sword — 2 hits beats one,
+  defeated enemy drops +25 gold. Your on-foot health is 100, shown in
+  the HUD while on foot. Knocked out = wake up at home, lose 50 gold,
+  that island's enemies reset.
+- **Home base + castle (Phase 3):** the home island has a GIANT castle
+  from the Kenney Castle Kit — outer walls, corner towers with blue
+  roofs, a gate, and a keep. Your gold flag flies there, with a dock at
+  the shore. The player starts at the home dock. Inside the keep is a
+  bedroom with a bed (built from boxes: frame, mattress, pillow, red
+  blanket) — walk in through the gate and the bedroom door.
+- **Day / night cycle (Phase 3):** a full day is ~3.5 min — day (~120s,
+  bright sun) → sunset (~30s, orange sky) → night (~60s, dark blue,
+  stars, a warm lantern light around you, on-foot enemies faster).
+  The HUD shows ☀️/🌇/🌙 + Day 1, Day 2… At night the objective tells
+  you to go home and sleep. SLEEP appears near the bed → screen fades,
+  morning comes: day +1, hull and on-foot health fully healed, gold
+  kept, you wake in the bedroom. Staying out at night is allowed but
+  harder (dark + faster enemies). The cycle pauses while the shop is
+  open and on the homepage.
+- **Takeover + win (Phase 3):** sink an island's guard AND dig its
+  treasure and the island is yours — a gold flag is planted on it. 7/7
+  treasure islands = 🏆 PIRATE KING! win screen. Hull 0 = 💥 SUNK!
+  retry screen.
 - **Sailing:** speed builds while SAIL is held, ship turns with steer.
   Island shores and the edge of the sea block the ship (simple circle
   colliders, no physics engine). The camera follows behind your ship;
@@ -65,13 +111,26 @@ Downloaded from kenney.nl (signed download links from the asset pages):
   All models share one texture atlas: `Textures/colormap.png`.
   **The green ghost ship (`ship-ghost.glb`) is NOT loaded anymore**
   (removed in Phase 2 at Dawud's order) — it makes zero requests.
-- **No characters:** the Pirate Kit has no character models, and the
-  Kenney Blocky Characters pack that was used for the first build was
-  **removed entirely at Dawud's order (2026-12-05)** — the 6 character
-  models are deleted from the code and from
-  `public/assets/kenney/blocky-characters/`, and nothing in the world is a
-  person. Only the Pirate Kit ships in the game now (42 GLBs + its
-  `Textures/colormap.png` under `public/assets/kenney/pirate/`).
+- **Kenney Mini Characters** (Phase 3) — https://kenney.nl/assets/mini-characters
+  — 40 assets, CC0. Small animated people, own folder
+  `public/assets/kenney/mini-characters/` (own `Textures/colormap.png`,
+  never flattened with the other packs). Used: `character-male-a`
+  (you, with idle/walk/attack-melee-right/pick-up clips),
+  `character-male-b/c/d` + `character-female-a/b` + `character-raider`
+  (enemy pirates, tinted differently), `weapon-sword` (your sword).
+  Plain characters only — no mobility-aid props. The Kenney Blocky
+  Characters pack that was used for the first build was **removed
+  entirely at Dawud's order (2026-12-05)** and stays removed — the
+  6 character models are deleted from the code and from
+  `public/assets/kenney/blocky-characters/`, and 0 requests for it are
+  made. Only 8 Mini Character GLBs + its texture are copied in
+  (1.8 MB), not the whole pack.
+- **Kenney Castle Kit** (Phase 3) — https://kenney.nl/assets/castle-kit
+  — 75 pieces, CC0. Own folder `public/assets/kenney/castle/` (own
+  `Textures/colormap.png`). Used: `wall`, `wall-corner`, `gate`,
+  `tower-square-base/mid/top/roof`, `flag-banner-long`. Only the pieces
+  actually built into the castle are copied in (116 KB), not the
+  whole pack.
 
 The island sand mounds, sea and clouds are simple low-poly shapes made in
 code (terrain/scenery, not models). Every ship, tower, palm, rock, chest and
@@ -198,3 +257,69 @@ Credit shown in the game homepage: "3D models: Kenney (kenney.nl), CC0".
   instant. Screenshots show the gold-flag player ship and the red-flag
   enemy clearly separate in the same frame. No other balance or gameplay
   changes.
+
+## Phase 3 verification (2026-12-05, headless Chromium probe — harness-checked, not phone-verified)
+
+- `npm run build` passes, zero TS errors. dist 4.6 MB (JS 629 kB, + Kenney
+  GLBs/textures: pirate 2.2 MB, mini-characters 1.8 MB, castle 116 KB).
+- Landscape 844×390 and portrait 390×844: zero console/page errors,
+  zero failed requests, 202 Kenney model loads (16 mini-characters,
+  37 castle, 149 pirate), 0 fallbacks, **0 requests for
+  blocky-characters** (stays deleted) and 0 for `ship-ghost.glb`.
+- **On-foot loop played end-to-end by the probe bot (scripted,
+  teleports used to travel):** PLAY → GET OFF at Island 1 (mode foot,
+  walker on the shore) → walk (walker moved 4.2 units on keyboard W)
+  → COLLECT a chest (gold 0→75, loot 29→28) → DIG a buried X (gold
+  75→125, loot 28→27) → ATTACK a foot enemy twice (hp 2→1→0, defeated,
+  +25 gold, alive 14→13; the enemy hit the walker twice on the way in,
+  foot health 100→80 — chase + touch damage work) → BOARD the ship
+  (mode ship) → FIRE hit the red guard once (hp 3→2).
+- **Day/night visuals confirmed in screenshots:** sunset (dayTime 125)
+  shows a warm orange sky/sand; night (dayTime 165) is dark blue with
+  the 🌙 objective ("Night! Find your bedroom in the castle and
+  SLEEP!") and 🌙 day pill. The cycle advances dayTime and the sky,
+  sea and sand colours shift with it.
+- **Minimap, HUD, shop:** minimap canvas 130×130 renders islands,
+  home H, red enemy dots and the gold player dot; day pill reads
+  "☀️ Day 1"; foot-health bar shows while on foot; shop opens and
+  closes (SHOP visible: true).
+- **Collider verified on the bigger islands:** sailing at Island 1
+  stops the ship 51.8 units from the centre (limit is radius + 5 = 47)
+  — the ship never passes through the bigger islands.
+- **Bugs found in probing and fixed:** (1) the player spawned 2 units
+  from the home island's collider ring while facing the island, so
+  holding SAIL at spawn moved the ship only 2 units — spawn moved to
+  (0, 140), 15 units clear of the ring, facing OPEN SEA (+z) so SAIL
+  moves the ship from the first press (guard start angles re-checked:
+  all still on the far side of their islands from the new spawn);
+  (2) the HUD objective pill overlapped the day/gold pills in
+  landscape — objective moved below the top row (top 60px), hull bar
+  to 104px, foot bar to 148px, minimap to 110px; (3) the on-foot camera
+  (radius 20) let the ship fill the frame right after GET OFF and the
+  castle walls blocked the view of the walker inside — foot camera now
+  radius 13, steeper (polar 0.72), and higher/steeper again inside the
+  castle (radius 16, polar 0.5) so it looks over the walls;
+  (4) SLEEP radius widened 5→6 so the bed is easier to reach.
+- **Re-probe after the fixes (2026-12-05, same harness):** SAIL from
+  the new spawn moves the ship 5.5 units (speed 8.4, heading out to
+  sea) ✓; the red guard SUNK end-to-end (hp 3→2→1→0 over 5 shots with
+  re-aiming before each shot — the two timeouts in between were the
+  slow harness waiting on cannonball flight, not misses); ship DIG at
+  Island 1 → **islands 1/7, gold +100**, objective advances to "Sink
+  the blue-flag ship guarding Island 2!" ✓; SLEEP button appears near
+  the bed ✓ → **Day 2, hull 82→100 healed, foot health 100, gold 100
+  kept, walker wakes in the bedroom** ✓; day pill reads "☀️ Day 2" ✓.
+  Zero console/page errors in the whole re-probe run. Screenshots
+  confirm the fixed HUD (no overlaps, objective on its own row) and
+  the in-castle camera (bedroom with the red bed visible from above
+  the walls, walker + SLEEP button). The full 7/7 win is the same code
+  as Phase 2's proven 3/3 win with only the island count changed, and
+  1/7 is now proven live in the harness; the remaining 6 islands use
+  the identical sink + dig path.
+- **Headless speed note:** SwiftShader renders the bigger Phase 3
+  world at ~0.04× game time (each frame ~2.5s of wall time; ~200 model
+  instances vs 43 in Phase 2). That is a headless software-renderer
+  number, not a phone number — a real iPhone GPU handles low-poly draw
+  calls far better, and Phase 2 ran fine on Dawud's phone. Real-phone
+  fps/feel/fun is for Dawud to confirm — label everything
+  harness-checked, never phone-verified.

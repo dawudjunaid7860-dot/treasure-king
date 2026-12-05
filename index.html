@@ -19,8 +19,9 @@
       <div id="hud">
         <div id="objective">Sink the red-flag ship guarding Island 1!</div>
         <div id="hud-right">
+          <span class="hud-pill"><span id="hud-day">☀️ Day 1</span></span>
           <span class="hud-pill" id="hud-gold-pill">🪙 <span id="hud-gold">0</span></span>
-          <span class="hud-pill" id="hud-islands-pill">🏴 <span id="hud-islands">0/3</span></span>
+          <span class="hud-pill" id="hud-islands-pill">🏴 <span id="hud-islands">0/7</span></span>
           <button id="shop-btn" type="button">🛒 UPGRADES</button>
         </div>
         <div id="hull-wrap">
@@ -28,7 +29,15 @@
           <div id="hull-bar"><div id="hull-fill"></div></div>
           <span id="hull-text">100</span>
         </div>
+        <div id="foot-wrap" class="hidden">
+          <span id="foot-heart">🧍</span>
+          <div id="foot-bar"><div id="foot-fill"></div></div>
+          <span id="foot-text">100</span>
+        </div>
       </div>
+
+      <!-- Minimap -->
+      <canvas id="minimap" width="130" height="130"></canvas>
 
       <!-- Touch controls -->
       <div id="controls">
@@ -36,13 +45,22 @@
           <button id="steer-l" type="button" aria-label="Steer left">◀</button>
           <button id="steer-r" type="button" aria-label="Steer right">▶</button>
         </div>
+        <div id="joystick"><div id="joy-knob"></div></div>
         <button id="dig-btn" type="button">⛏ DIG (+100)</button>
+        <button id="collect-btn" type="button">🎁 COLLECT</button>
+        <button id="getoff-btn" type="button">🚶 GET OFF</button>
+        <button id="board-btn" type="button">🚢 BOARD SHIP</button>
+        <button id="sleep-btn" type="button">😴 SLEEP</button>
+        <button id="attack-btn" type="button" aria-label="Attack">⚔️ ATTACK</button>
         <div id="sail-fire">
           <button id="fire-btn" type="button" aria-label="Fire cannons">💣 FIRE</button>
           <button id="sail-btn" type="button" aria-label="Hold to sail">⛵ SAIL</button>
         </div>
       </div>
     </div>
+
+    <!-- Black fade for sleep / new-day transitions -->
+    <div id="fade"></div>
 
     <!-- Upgrade shop (pauses the game while open) -->
     <div id="shop-panel" class="hidden">
@@ -82,9 +100,9 @@
       <div class="menu-scrim"></div>
       <div class="menu-content">
         <h1 class="title">TREASURE<br />KING</h1>
-        <p class="tagline">Sail the bright blue sea. Sink the rival ships.<br />Dig up treasure. Take every island.</p>
+        <p class="tagline">Sail the bright blue sea. Get off and find treasure.<br />Sleep in your castle. Take every island.</p>
         <button id="play-btn" type="button">▶&nbsp; PLAY</button>
-        <p class="phase-pill">Sail, fight, dig, rule — no timer, just fun</p>
+        <p class="phase-pill">Sail, fight, dig, explore — live the day, sleep at night</p>
       </div>
       <p class="credit">3D models: Kenney (kenney.nl), CC0</p>
     </div>
